@@ -177,7 +177,7 @@ describe('projects', () => {
 });
 
 describe('CodeQL languages', () => {
-  it('node projects: JavaScript; no project detected: JavaScript, as 0.2.0; others not yet', () => {
+  it('node projects: JavaScript; python: Python; no project detected: JavaScript, as 0.2.0; dotnet not yet', () => {
     expect(
       codeqlLanguages([
         { type: 'node', path: '.' },
@@ -185,6 +185,13 @@ describe('CodeQL languages', () => {
       ]),
     ).toEqual(['javascript']);
     expect(codeqlLanguages([])).toEqual(['javascript']);
-    expect(codeqlLanguages([{ type: 'python', path: '.' }])).toEqual([]);
+    expect(codeqlLanguages([{ type: 'python', path: '.' }])).toEqual(['python']);
+    expect(
+      codeqlLanguages([
+        { type: 'python', path: 'worker' },
+        { type: 'node', path: 'web' },
+      ]),
+    ).toEqual(['javascript', 'python']);
+    expect(codeqlLanguages([{ type: 'dotnet', path: 'Api.slnx' }])).toEqual([]);
   });
 });

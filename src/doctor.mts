@@ -82,6 +82,17 @@ if (pnpm.ok) add('ok', 'pnpm', pnpm.out);
 else if (nodeProjects && uses('audit')) add('fail', 'pnpm', 'not found: the audit check needs it for the node projects (npm i -g pnpm)');
 else add('ok', 'pnpm', 'not found: not needed, no node project to audit');
 
+// uv and pip-audit audit the python projects (a Pipfile.lock needs only pip-audit)
+if (project?.projects.some((p) => p.type === 'python') && uses('audit')) {
+  for (const [tool, args, install] of [
+    ['uv', ['--version'], 'https://docs.astral.sh/uv/ (e.g. pipx install uv)'],
+    ['pip-audit', ['--version'], 'e.g. pipx install pip-audit, or uv tool install pip-audit'],
+  ] as const) {
+    const r = run(tool, [...args]);
+    add(r.ok ? 'ok' : 'warn', tool, r.ok ? firstLine(r.out) : `not found: the python projects aren't audited until then (${install})`);
+  }
+}
+
 // the image: Scout reads it, and the secret scan too when the project builds one
 const dockerfile = project && (project.config.image.dockerfile ?? join(project.config.image.context, 'Dockerfile')).replace(/\\/g, '/');
 const hasDockerfile = !!dockerfile && existsSync(join(root, dockerfile));
@@ -163,6 +174,6 @@ const missing = lines.filter((l) => l.level !== 'ok').length;
 console.log(
   missing
     ? `\n${missing} thing(s) to look at: the checks that need them are skipped until then.`
-    : '\nReady: pnpm security runs every configured check.',
+    : '\nReady: scanboard runs every configured check.',
 );
 process.exit(missing ? 1 : 0);

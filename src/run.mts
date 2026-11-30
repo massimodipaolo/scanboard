@@ -48,6 +48,7 @@ import {
   fstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -66,10 +67,12 @@ import {
   CHECKS,
   fromAudit,
   mergeAudit,
+  type PythonSource,
   type AuditPart,
   fromCodeql,
   fromGitleaks,
   fromScout,
+  fromPipAudit,
   fromSemgrep,
   renderReport,
   type AuditReport,
@@ -81,6 +84,17 @@ import {
   type Suppression,
   type SuppressionCheck,
 } from './findings.mjs';
+import { lookupOsv } from './osv.mjs';
+import {
+  isDevRequirements,
+  normalizeName,
+  parsePinned,
+  parsePipfileLock,
+  pyprojectInfo,
+  toRequirements,
+  type Pinned,
+  type PipAuditReport,
+} from './python.mjs';
 import { renderHtmlReport } from './report-html.mjs';
 
 const USAGE = `Usage: scanboard [audit] [scout] [secrets] [semgrep] [codeql] [--build] [--image <name>] [--report-only] [--open]
@@ -266,6 +280,7 @@ const runAudit: Runner = async (logFile) => {
   const parts = await Promise.all(
     project.projects.map((p): Promise<AuditPart> => {
       if (p.type === 'node') return auditNode(p, logFile, many);
+      if (p.type === 'python') return auditPython(p, logFile);
       return Promise.resolve({
         project: `${p.type} ${p.path}`,
         target: p.path,
@@ -276,6 +291,137 @@ const runAudit: Runner = async (logFile) => {
   );
   return mergeAudit(parts);
 };
+
+/** A name for a project's files in the data folder: "root" for the root, else its path with dashes. */
+const slugOf = (dir: string) => (dir === '.' ? 'root' : dir.replace(/[^\w.-]+/g, '-'));
+
+/** The requirements files of a python project: requirements*.txt in its folder, and *.txt in a requirements/ folder. */
+function requirementsFiles(cwd: string): string[] {
+  const list = (d: string) => {
+    try {
+      return readdirSync(join(cwd, d));
+    } catch {
+      return [];
+    }
+  };
+  return [
+    ...list('.').filter((f) => /^requirements[\w.-]*\.txt$/i.test(f)),
+    ...list('requirements')
+      .filter((f) => /\.txt$/i.test(f))
+      .map((f) => `requirements/${f}`),
+  ].sort();
+}
+
+/**
+ * A python project: uv makes a fully pinned list (from uv.lock, requirements files or pyproject.toml; Pipfile.lock is
+ * read directly), pip-audit audits it without resolving anything (--no-deps --disable-pip), OSV rates what it finds.
+ * The production subset (uv's --no-default-groups, Pipfile's default, requirements files not named like dev/test, a
+ * pyproject's own dependencies) tells production from dev dependencies.
+ */
+async function auditPython(p: ProjectSpec, logFile: WriteStream): Promise<AuditPart> {
+  const dir = projectDir(p);
+  const cwd = join(root, dir);
+  const label = `python ${dir}`;
+  const where = dir === '.' ? '' : `${dir}/`;
+  const has = (f: string) => existsSync(join(cwd, f));
+  const failed = (target: string, problem: string): AuditPart => ({
+    project: label,
+    target,
+    findings: [],
+    problem: `${label}: ${problem}`,
+  });
+  const uv = (args: string[]) => run('uv', args, { logFile, cwd });
+  const uvProblem = (r: Ran, what: string) =>
+    r.status === null ? 'uv not found (https://docs.astral.sh/uv/, e.g. pipx install uv)' : `${what} failed: ${tail(r.err || r.out)}`;
+  const compile = async (args: string[]): Promise<Pinned[] | string> => {
+    const r = await uv(['pip', 'compile', ...args, '--no-header', '--no-annotate', '--quiet']);
+    return r.status === 0 ? parsePinned(r.out) : uvProblem(r, `uv pip compile ${args[0]}`);
+  };
+
+  let source: PythonSource;
+  let target: string;
+  let all: Pinned[];
+  let prod: Pinned[];
+  if (has('uv.lock')) {
+    source = 'uv.lock';
+    target = `dependencies in ${where}uv.lock`;
+    const base = ['export', '--frozen', '--no-hashes', '--no-emit-project', '--no-header', '--no-annotate', '--format', 'requirements-txt'];
+    const [a, b] = await Promise.all([uv([...base, '--all-groups']), uv([...base, '--no-default-groups'])]);
+    if (a.status !== 0) return failed(target, uvProblem(a, 'uv export'));
+    if (b.status !== 0) return failed(target, uvProblem(b, 'uv export'));
+    [all, prod] = [parsePinned(a.out), parsePinned(b.out)];
+  } else if (has('Pipfile.lock')) {
+    source = 'Pipfile.lock';
+    target = `dependencies in ${where}Pipfile.lock`;
+    try {
+      const lock = parsePipfileLock(readFileSync(join(cwd, 'Pipfile.lock'), 'utf8'));
+      [all, prod] = [[...lock.prod, ...lock.dev], lock.prod];
+    } catch (e) {
+      return failed(target, `Pipfile.lock unreadable: ${(e as Error).message}`);
+    }
+  } else if (requirementsFiles(cwd).length) {
+    source = 'requirements';
+    const files = requirementsFiles(cwd);
+    target = `dependencies in ${files.map((f) => where + f).join(', ')}`;
+    const compiled = await Promise.all(files.map((f) => compile([f])));
+    const problem = compiled.find((c): c is string => typeof c === 'string');
+    if (problem) return failed(target, problem);
+    const lists = compiled as Pinned[][];
+    all = lists.flat();
+    prod = lists.filter((_, i) => !isDevRequirements(files[i])).flat();
+  } else if (has('pyproject.toml') || has('setup.py')) {
+    source = 'pyproject';
+    const file = has('pyproject.toml') ? 'pyproject.toml' : 'setup.py';
+    target = `dependencies in ${where}${file}, resolved now (no lockfile)`;
+    const info =
+      file === 'pyproject.toml' ? pyprojectInfo(readFileSync(join(cwd, file), 'utf8')) : { pep621: true, poetryOnly: false, groups: [] };
+    if (info.poetryOnly)
+      return failed(
+        target,
+        'Poetry < 2 project (dependencies only in [tool.poetry]): not supported; a uv.lock or requirements file would be',
+      );
+    const own = await compile([file]);
+    if (typeof own === 'string') return failed(target, own);
+    const withGroups = info.groups.length ? await compile([file, ...info.groups.flatMap((g) => ['--group', g])]) : own;
+    if (typeof withGroups === 'string') return failed(target, withGroups);
+    [all, prod] = [withGroups, own];
+  } else return failed(dir, 'nothing to audit: no uv.lock, Pipfile.lock, requirements file or pyproject.toml');
+
+  const slug = slugOf(dir);
+  const listFile = join(out, `python-${slug}.requirements.txt`);
+  const reportFile = join(out, `python-${slug}.pip-audit.json`);
+  writeFileSync(listFile, toRequirements(all));
+  if (!all.length) return { project: label, target, findings: [] };
+  const r = await run(
+    'pip-audit',
+    ['-r', listFile, '--no-deps', '--disable-pip', '--format', 'json', '--output', reportFile, '--progress-spinner', 'off'],
+    { logFile, cwd },
+  );
+  // exits 1 when it finds something: the JSON tells
+  if (r.status === null) return failed(target, 'pip-audit not found (e.g. pipx install pip-audit, or uv tool install pip-audit)');
+  let report: PipAuditReport;
+  try {
+    report = JSON.parse(readFileSync(reportFile, 'utf8')) as PipAuditReport;
+  } catch {
+    return failed(target, `pip-audit gave no report (exit ${r.status}): ${tail(r.err || r.out)}`);
+  }
+  const ids = report.dependencies.flatMap((d) =>
+    (d.vulns ?? []).flatMap((v) => [v.id, ...(v.aliases ?? []).filter((a) => a.startsWith('GHSA-'))]),
+  );
+  const osv = await lookupOsv(ids, join(out, 'osv-cache.json'));
+  const findings = fromPipAudit(report, new Set(prod.map((x) => normalizeName(x.name))), osv, source, label);
+  const tools = await Promise.all([run('pip-audit', ['--version'], { cwd }), source === 'Pipfile.lock' ? undefined : uv(['--version'])]);
+  return {
+    project: label,
+    target,
+    tool: tools
+      .filter((t) => t?.status === 0)
+      .map((t) => t!.out.split(/\s+/).slice(0, 2).join(' ')) // "uv 0.13.10", without its build details
+      .join(' + '),
+    report: rel(reportFile),
+    findings,
+  };
+}
 
 /** pnpm audit in the project's folder: all dependencies, then --prod to tell production from dev ones. */
 async function auditNode(p: ProjectSpec, logFile: WriteStream, many: boolean): Promise<AuditPart> {

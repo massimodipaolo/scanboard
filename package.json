@@ -48,7 +48,8 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "verify": "pnpm typecheck && prettier --check . && pnpm test",
-    "prepack": "pnpm build"
+    "prepack": "pnpm build",
+    "fixtures": "tsx test/fixtures/make.mts"
   },
   "devDependencies": {
     "@types/node": "^22",

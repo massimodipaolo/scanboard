@@ -10,8 +10,11 @@ Work in progress on the `multi-ecosystem` branch: Python and .NET projects (see 
   folders. Not set: detected at each run from the files git sees; `scanboard init` writes what it detects, and
   `scanboard doctor` warns when the repository no longer matches the list. The projects decide the defaults of
   `areas`, `codeql.pathsIgnore` and `semgrep.configs`: for a node project at the root, the same as 0.2.0.
-- `audit` runs once per project and merges the findings; a project that can't be audited (for now: anything but pnpm)
-  is reported next to the others' results instead of failing the check.
+- `audit` runs once per project and merges the findings; a project that can't be audited is reported next to the
+  others' results instead of failing the check.
+- **Python projects:** `audit` with uv and pip-audit (from `uv.lock`, `Pipfile.lock`, requirements files or a plain
+  `pyproject.toml`, production and dev dependencies told apart), severity and score from OSV (advisory IDs only,
+  cached for a week); CodeQL for Python; Semgrep's `p/python`.
 - `scanboard tool codeql --language <l>`.
 - `scanboard init` in a repository where scanboard isn't installed: the VS Code entries run
   `npx -y @massimo.dipaolo/scanboard@<version>`, and the `$schema` links point to that version on unpkg.

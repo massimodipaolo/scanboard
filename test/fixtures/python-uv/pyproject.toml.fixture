@@ -1,0 +1,8 @@
+[project]
+name = "shop"
+version = "0.1.0"
+requires-python = ">=3.9"
+dependencies = ["flask==1.1.4", "requests==2.25.0", "jinja2==2.11.2"]
+
+[dependency-groups]
+dev = ["pyyaml==5.3"]

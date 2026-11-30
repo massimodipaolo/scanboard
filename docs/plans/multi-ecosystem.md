@@ -1,6 +1,6 @@
 # Plan: Python and .NET projects
 
-Status: phases 0 and 1 done, phase 2 next · target release 0.3.0 · written 2026-11-30
+Status: phases 0, 1 and 2 done, phase 3 next · target release 0.3.0 · written 2026-11-30
 
 ## Goal
 
@@ -275,6 +275,25 @@ Recorded in `test/samples/` (absolute paths and the user name replaced): `pip-au
   gives the same findings (`scout-69d2405a`); the report rows read as in 0.2.0; the second CodeQL run reuses the
   database. 40 tests.
 - This repository's config pins `projects` to `node .`.
+
+### Phase 2 results (2026-11-30)
+
+- `osv.mts`: record parsing, severity (GHSA label first, else the CVSS bucket), fixed versions (ECOSYSTEM and SEMVER
+  ranges only), a CVSS 3.x base score calculator (checked against the specification's examples), and the cached
+  lookups (7 days; unknown IDs cached as null, failures not cached).
+- `python.mts`: pinned lists, Pipfile.lock, `pyproject.toml` (PEP 621 or Poetry < 2, dependency groups),
+  requirements files for development by name. `fromPipAudit` in `findings.mts`.
+- The adapter (`auditPython` in `run.mts`): `uv.lock` → `uv export --all-groups` / `--no-default-groups` (more exact
+  than `--no-dev`, which drops only the group named dev); `Pipfile.lock` read directly; requirements files and a
+  plain `pyproject.toml` → `uv pip compile` (a pyproject's groups passed one `--group` each: uv fails on a group that
+  doesn't exist, and `uv pip compile` has no `--all-groups`); then pip-audit `--no-deps --disable-pip`, then OSV.
+- CodeQL for python projects; `doctor` checks uv and pip-audit when there's a python project.
+- `test/fixtures/python-uv` and `python-requirements`, `pnpm fixtures <name>` (`test/fixtures/make.mts`); this
+  repository's Semgrep skips `test/` by default, so their deliberate vulnerabilities don't show in its own scan.
+- **End to end** from `dist/` on the assembled samples: `python-uv` gives 32 audit findings (1 without an OSV
+  rating, said so), CodeQL's 3 planted problems (`py/sql-injection`, certificate validation off, Flask debug mode),
+  7 Semgrep findings; pyyaml (dev group) is a dev dependency, flask, urllib3, werkzeug production ones.
+  `python-requirements`: the same packages, the dev file's as dev. 52 tests.
 
 ## Tests
 

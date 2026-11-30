@@ -9,6 +9,8 @@
 import { createHash } from 'node:crypto';
 import type { Finding as CodeqlFinding } from './codeql-report.mjs';
 import { ALL_CHECKS, DEFAULTS, type ScanboardConfig } from './config.mjs';
+import { compareVersions, osvFixed, osvSeverity, type OsvInfo } from './osv.mjs';
+import { normalizeName, type PipAuditReport } from './python.mjs';
 
 export const CHECKS = ALL_CHECKS;
 export type Check = (typeof CHECKS)[number];
@@ -324,6 +326,69 @@ export function fromAudit(report: AuditReport, prodIds: Set<string>): SecurityFi
         .join(' · '),
     };
   });
+}
+
+// ---------- pip-audit (a python project's pinned list), with OSV for what it leaves out
+
+/** Where a python project's pinned list came from: decides the fix advice. */
+export type PythonSource = 'uv.lock' | 'Pipfile.lock' | 'requirements' | 'pyproject';
+
+/**
+ * Findings from pip-audit's JSON. The rule is the GHSA when the advisory has one (as npm's), else pip-audit's ID
+ * (PYSEC-…); the severity and score come from OSV (the GHSA record first: GitHub reviews its label), `medium` and said
+ * so when OSV had nothing. `prodNames`: normalized names of the production subset.
+ */
+export function fromPipAudit(
+  report: PipAuditReport,
+  prodNames: Set<string>,
+  osv: Map<string, OsvInfo | null>,
+  source: PythonSource,
+  project: string,
+): SecurityFinding[] {
+  const byId = new Map<string, SecurityFinding>();
+  for (const dep of report.dependencies) {
+    for (const v of dep.vulns ?? []) {
+      const ghsa = [v.id, ...(v.aliases ?? [])].find((x) => x.startsWith('GHSA-'));
+      const rule = ghsa ?? v.id;
+      const records = [ghsa && osv.get(ghsa), osv.get(v.id)].filter((r): r is OsvInfo => !!r);
+      const rated = records.map(osvSeverity).find((s) => s.severity) ?? {};
+      const fixedIn =
+        [...(v.fix_versions ?? [])].sort(compareVersions)[0] ?? records.map((r) => osvFixed(r, 'PyPI', dep.name)).find(Boolean);
+      const id = idOf('audit', `${rule}\0pypi\0${normalizeName(dep.name)}`);
+      if (byId.has(id)) continue; // the same advisory under two IDs
+      const cves = [v.id, ...(v.aliases ?? [])].filter((x) => x.startsWith('CVE-'));
+      byId.set(id, {
+        id,
+        check: 'audit',
+        severity: rated.severity ?? 'medium',
+        score: rated.score,
+        area: prodNames.has(normalizeName(dep.name)) ? 'prod-dependency' : 'dev-dependency',
+        rule,
+        title: records.find((r) => r.summary)?.summary ?? `${rule} in ${dep.name} ${dep.version ?? ''}`.trim(),
+        location: `${dep.name}@${dep.version ?? '?'}`,
+        package: { name: dep.name, version: dep.version ?? '', ecosystem: 'pypi', fixedIn },
+        fixable: !!fixedIn,
+        fix: !fixedIn
+          ? `No fixed version yet: check whether the vulnerable code is reachable here, or replace ${dep.name}.`
+          : {
+              'uv.lock': `Upgrade ${dep.name} to ${fixedIn} or later: uv lock --upgrade-package ${dep.name} (raise its constraint in pyproject.toml if that holds it back), then uv sync and run the tests.`,
+              'Pipfile.lock': `Raise ${dep.name} to ${fixedIn} or later in the Pipfile (or upgrade the package that pulls it in), then lock again and run the tests.`,
+              requirements: `Raise ${dep.name} to ${fixedIn} or later in the requirements file that pins it (or upgrade the package that pulls it in), then run the tests.`,
+              pyproject: `Require ${dep.name}>=${fixedIn} in pyproject.toml (or upgrade the package that pulls it in), then run the tests.`,
+            }[source],
+        url: `https://osv.dev/vulnerability/${rule}`,
+        details: [
+          cves.join(', '),
+          `pinned ${dep.version ?? '?'}`,
+          project,
+          rated.severity ? '' : 'severity unknown (OSV had no rating, or was unreachable)',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      });
+    }
+  }
+  return [...byId.values()];
 }
 
 // ---------- audit: one part per project, merged into the one check
