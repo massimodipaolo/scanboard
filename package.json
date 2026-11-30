@@ -40,7 +40,8 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "dev": "tsx src/cli.mts --open",
+    "dev": "tsx src/cli.mts",
+    "scan": "tsx src/cli.mts --open",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
