@@ -35,7 +35,7 @@ dev dependencies, and never shipped if the image keeps only production dependenc
 scanboard                     # the configured checks (default all five), in parallel; then the report
 scanboard audit scout         # some checks; the others keep their last result in the report
 scanboard --build             # rebuild the image first (scout and the image secret scan read it)
-scanboard --report-only       # no scan: rewrite the report (after editing security-suppressions.json)
+scanboard --report-only       # no scan: rewrite the report (after editing scanboard.suppressions.json)
 scanboard tool codeql …       # one scanner on its own, with its options (--help): gitleaks, semgrep, codeql
 scanboard init [--plugin | --skill]
 scanboard doctor
@@ -73,10 +73,11 @@ doesn't undo the exposure, the key's owner must revoke and replace it. Such a fi
 
 ### Suppressions
 
-`security-suppressions.json`, committed: a finding accepted on purpose, with the reason.
+`scanboard.suppressions.json`, committed: a finding accepted on purpose, with the reason.
 
 ```json
 {
+  "$schema": "./node_modules/@massimo.dipaolo/scanboard/suppressions.schema.json",
   "suppressions": [
     {
       "id": "codeql-1a2b3c4d",
@@ -88,12 +89,13 @@ doesn't undo the exposure, the key's owner must revoke and replace it. Such a fi
 ```
 
 `reason` is required (at least a sentence); `expires` (YYYY-MM-DD) reopens the finding after that date. Entries that
-no longer match a finding are listed in the report, for cleanup. A gitleaks false positive can also go in
+no longer match a finding are listed in the report, for cleanup; an invalid entry is ignored and listed too, without
+stopping the scan (`suppressions.schema.json` flags it in your editor first). A gitleaks false positive can also go in
 `.gitleaksignore` (its fingerprint), as usual.
 
 ## Configuration
 
-`scanboard.config.json` at the project root, every setting optional (`schema.json` gives your editor completion):
+`scanboard.config.json` at the project root, every setting optional (`config.schema.json` gives your editor completion):
 
 | Setting                | Default                                                                    | Meaning                                                                                                  |
 | ---------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |

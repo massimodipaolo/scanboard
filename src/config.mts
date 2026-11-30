@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 export const CONFIG_FILE = 'scanboard.config.json';
-export const SUPPRESSIONS_FILE = 'security-suppressions.json';
+export const SUPPRESSIONS_FILE = 'scanboard.suppressions.json';
 
 export const ALL_CHECKS = ['audit', 'scout', 'secrets', 'semgrep', 'codeql'] as const;
 

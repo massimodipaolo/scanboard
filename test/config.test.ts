@@ -13,7 +13,7 @@ describe('scanboard.config.json', () => {
 
   it('a full config: each setting taken, checks kept in the standard order', () => {
     const c = parseConfig({
-      $schema: './node_modules/@massimo.dipaolo/scanboard/schema.json',
+      $schema: './node_modules/@massimo.dipaolo/scanboard/config.schema.json',
       dataDir: '.data\\',
       checks: ['codeql', 'audit'],
       image: {

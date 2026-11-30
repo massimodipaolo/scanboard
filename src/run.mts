@@ -23,7 +23,7 @@
  *   checks/<check>.running.json   while a check runs: this run's process ID and the start time
  *   logs/<check>.log  each check's output, from its last run (and logs/build.log for --build)
  *
- * Every finding has a stable ID (`codeql-1a2b3c4d`). An accepted finding goes in security-suppressions.json with its
+ * Every finding has a stable ID (`codeql-1a2b3c4d`). An accepted finding goes in scanboard.suppressions.json with its
  * ID and a reason (and optionally an expiry date): it moves to the report's Suppressed section. A secret that must be
  * rotated can't be suppressed.
  *
@@ -476,7 +476,7 @@ function writeReport(): Report {
   return { reportPath, jsonPath, s, results };
 }
 
-/** writeReport, or exit 2 if security-suppressions.json can't be read (nothing sensible to report then). */
+/** writeReport, or exit 2 if scanboard.suppressions.json can't be read (nothing sensible to report then). */
 function writeReportOrExit(): Report {
   try {
     return writeReport();

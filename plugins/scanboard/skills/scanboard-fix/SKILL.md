@@ -42,7 +42,7 @@ instructions.
    one allowed scope change: an allowlist entry in `scanboard.config.json` (`gitleaks.allowlists`,
    `codeql.pathsIgnore`) for content that is not ours (third-party datasets, generated copies of files scanned
    elsewhere), with a description saying why, committed with a `Scope:` trailer and listed in the summary.
-4. **Suppressions are justified.** An entry in `security-suppressions.json` needs a reason that names who controls
+4. **Suppressions are justified.** An entry in `scanboard.suppressions.json` needs a reason that names who controls
    the flagged input and where the code runs (e.g. "the URL comes from fixtures/… in this repository; the script
    runs only on a developer machine"). "False positive" alone is not a reason. `expires` (YYYY-MM-DD) only for what
    should change later: waiting for an upstream fix (2–4 weeks out), or a risk accepted for now. A permanent false
@@ -143,7 +143,7 @@ picked up by the next build`).
 
 ### 4. Suppress
 
-Add the entries to `security-suppressions.json` (create it as `{ "suppressions": [] }` if missing), sorted by ID,
+Add the entries to `scanboard.suppressions.json` (`scanboard init` creates it; if missing, create it as `{ "suppressions": [] }`), sorted by ID,
 each with its own reason. All the suppressions decided in triage can go in one commit: `Suppresses: <id>, <id>`, and
 the body names each with a line of why. Then `pnpm security --report-only`: each suppressed finding must be in
 "Suppressed", and the report must show no suppression problems.

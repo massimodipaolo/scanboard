@@ -27,7 +27,8 @@
   "files": [
     "dist",
     "plugins/scanboard/skills",
-    "schema.json",
+    "config.schema.json",
+    "suppressions.schema.json",
     "README.md",
     "LICENSE"
   ],

@@ -313,7 +313,7 @@ describe('converting each tool', () => {
     expect(brotli.details).toContain('confidence HIGH');
     expect(fmt).toMatchObject({ severity: 'note', area: 'scripts', url: expect.stringContaining('semgrep.dev/r/') });
     expect(fmt.title).toBe('Detected string concatenation with a non-literal variable in a util.format / console.log function.');
-    expect(fmt.fix).toMatch(/security-suppressions\.json, not with a nosemgrep comment/);
+    expect(fmt.fix).toMatch(/scanboard\.suppressions\.json, not with a nosemgrep comment/);
     expect(health).toMatchObject({ severity: 'medium' });
     expect(health.fix).toMatch(/autofix/);
     expect(fromSemgrep({ ...semgrep, results: [semgrepResult({ severity: 'CRITICAL' })] })[0].severity).toBe('critical');

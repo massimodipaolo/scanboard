@@ -3,7 +3,7 @@
  * is extended or left alone, never overwritten (except the skill copy, which scanboard owns).
  *
  *   scanboard.config.json        settings, with the data folder (git-ignored: added to .gitignore)
- *   security-suppressions.json   accepted findings, with their reasons
+ *   scanboard.suppressions.json  accepted findings, with their reasons
  *   package.json                 "security": "scanboard"
  *   .env.example                 the optional SEMGREP_APP_TOKEN
  *   .vscode/launch.json          Run and Debug entries: created if missing, else printed to paste (it holds comments)
@@ -60,7 +60,7 @@ if (!read(CONFIG_FILE)) {
   const dataDir = opts['data-dir'] ?? DEFAULTS.dataDir;
   writeFileSync(
     join(root, CONFIG_FILE),
-    `${JSON.stringify({ $schema: './node_modules/@massimo.dipaolo/scanboard/schema.json', dataDir }, null, 2)}\n`,
+    `${JSON.stringify({ $schema: './node_modules/@massimo.dipaolo/scanboard/config.schema.json', dataDir }, null, 2)}\n`,
   );
   done.push(`${CONFIG_FILE}: created (dataDir ${dataDir}; every other setting has a default, see the README)`);
 }
@@ -85,9 +85,12 @@ if (!ignored) {
   done.push(`.gitignore: /${dataDir}/ added`);
 }
 
-// ---------- security-suppressions.json
+// ---------- scanboard.suppressions.json
 if (!read(SUPPRESSIONS_FILE)) {
-  writeFileSync(join(root, SUPPRESSIONS_FILE), `${JSON.stringify({ suppressions: [] }, null, 2)}\n`);
+  writeFileSync(
+    join(root, SUPPRESSIONS_FILE),
+    `${JSON.stringify({ $schema: './node_modules/@massimo.dipaolo/scanboard/suppressions.schema.json', suppressions: [] }, null, 2)}\n`,
+  );
   done.push(`${SUPPRESSIONS_FILE}: created (an accepted finding goes here, with its reason)`);
 }
 
