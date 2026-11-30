@@ -164,6 +164,10 @@ const SOURCE_MAPS: Allowlist = {
   description: 'source maps repeat the code next to them, which is scanned (their copies of libraries trip generic rules)',
   paths: [String.raw`\.js\.map$`],
 };
+const NODE_RUNTIME: Allowlist = {
+  description: "Node.js's own C/C++ headers, in every official node image (V8's constants trip generic rules), not ours",
+  paths: [String.raw`(^|!)usr[\\/]local[\\/]include[\\/]node[\\/]`],
+};
 
 const ALLOWLISTS: Record<Scan, Allowlist[]> = {
   history: [], // a committed .env, build output or anything else is a finding
@@ -177,7 +181,7 @@ const ALLOWLISTS: Record<Scan, Allowlist[]> = {
     NEXT_KEYS,
     SOURCE_MAPS,
   ],
-  image: [NODE_MODULES, NEXT_KEYS, SOURCE_MAPS],
+  image: [NODE_MODULES, NEXT_KEYS, SOURCE_MAPS, NODE_RUNTIME],
 };
 
 const tomlString = (s: string) => JSON.stringify(s); // a JSON string is a valid TOML basic string

@@ -1,0 +1,8 @@
+.git
+.scanboard
+node_modules
+dist
+*.tgz
+.env*
+.vscode
+.claude
