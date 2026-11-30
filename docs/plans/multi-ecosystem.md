@@ -1,6 +1,6 @@
 # Plan: Python and .NET projects
 
-Status: decisions confirmed, ready for phase 0 · target release 0.3.0 · written 2026-11-30
+Status: phase 0 done, ready for phase 1 · target release 0.3.0 · written 2026-11-30
 
 ## Goal
 
@@ -120,12 +120,12 @@ the project's folder. Other package managers: `skipped: only pnpm is supported f
 **Python adapter:** two tools only, **uv** to get a fully pinned list and **pip-audit** to audit it (no Poetry, no
 Pipenv, no pip resolution):
 
-| The project has                      | The pinned list comes from                                 | Production subset                                                                |
-| ------------------------------------ | ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `uv.lock`                            | `uv export --frozen --no-hashes --format requirements-txt` | the same with the dev groups left out                                            |
-| `Pipfile.lock`                       | read directly: `default` and `develop` (no tool needed)    | `default`                                                                        |
-| `requirements*.txt`                  | `uv pip compile <file>` (pins what the file leaves open)   | files not named like dev/test (`requirements-dev.txt`, `requirements/test.txt`…) |
-| `pyproject.toml` only (no `uv.lock`) | `uv pip compile pyproject.toml`, resolved now              | the project's own dependencies; dev groups added for the full list               |
+| The project has                      | The pinned list comes from                                                   | Production subset                                                                |
+| ------------------------------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `uv.lock`                            | `uv export --frozen --no-hashes --no-emit-project --format requirements-txt` | the same with `--no-dev`                                                         |
+| `Pipfile.lock`                       | read directly: `default` and `develop` (no tool needed)                      | `default`                                                                        |
+| `requirements*.txt`                  | `uv pip compile <file>` (pins what the file leaves open)                     | files not named like dev/test (`requirements-dev.txt`, `requirements/test.txt`…) |
+| `pyproject.toml` only (no `uv.lock`) | `uv pip compile pyproject.toml`, resolved now                                | the project's own dependencies; `--group dev` added for the full list            |
 
 A `poetry.lock` is not read: a Poetry 2 project (dependencies in `[project]`) goes through the last row, resolved now;
 an older one (dependencies only in `[tool.poetry]`) is that project's `problem` ("Poetry < 2 is not supported"). The
@@ -133,22 +133,28 @@ target says "resolved now, not locked" whenever the list didn't come from a lock
 
 Then `pip-audit -r <list> --no-deps --disable-pip --format json`, once on everything; a package is `prod-dependency`
 when it's in the production subset. pip-audit's JSON gives the advisory ID, aliases and fix versions per package, **but
-no severity** (to confirm in phase 0); see "OSV" below.
+no severity** (confirmed); see "OSV" below. Its ID is often a PyPA one (`PYSEC-…`) with the GHSA among the aliases:
+the finding's `rule` is the GHSA when there is one (as for npm), else the ID given. pip-audit exits 1 when it finds
+something: the JSON decides, not the exit code.
 
 **.NET adapter:** `dotnet restore <path>`, then
 `dotnet list <path> package --vulnerable --include-transitive --format json`. It gives, per project and target
 framework, each vulnerable package (top-level or transitive) with a severity and the advisory URL (a GHSA), **but no
-fixed version**. One finding per advisory and package, listing the projects in `details`. Packages of test projects
-(`<IsTestProject>true</IsTestProject>` or a `Microsoft.NET.Test.Sdk` reference) are `dev-dependency`, others
-`prod-dependency`.
+fixed version**. One finding per advisory and package, listing the projects in `details`. A test project is one with
+`<IsTestProject>true</IsTestProject>` or a `Microsoft.NET.Test.Sdk` reference (the xunit template has only the
+latter). A package is `dev-dependency` only when **test projects alone** use it: a test project inherits the packages
+of the projects it references, so the same vulnerable package shows up under both, and it's the app's.
 
 Note: `dotnet restore` evaluates the repository's MSBuild files (which can run tasks the repository defines) and may
 need the credentials of private feeds. Acceptable for a tool run on one's own repository; the README says so, and a
 failed restore is that project's `problem`, with the tail of its output.
 
 **OSV, to fill the gaps.** A small shared module (`osv.mts`) looks up each advisory ID at
-`https://api.osv.dev/v1/vulns/<id>`: severity (`database_specific.severity` for GHSA records; the CVSS vector otherwise)
-for Python, fixed versions (the `fixed` events of the package's `affected` ranges) for .NET. Only advisory IDs leave the
+`https://api.osv.dev/v1/vulns/<id>`: for Python the severity, from the GHSA record's label
+(`database_specific.severity`: `LOW`, `MODERATE`, `HIGH`, `CRITICAL`) when there is a GHSA, else from the CVSS v3
+vector (`severity[].score`, a vector string: scanboard computes the base score, a small tested function); for .NET the
+fixed version (the `fixed` event of the package's `affected` range). Prefer the GHSA record: for the same advisory, the
+PyPA record's CVSS vector can differ (`AV:N` there, `AV:L` in GHSA's, in the sample). Only advisory IDs leave the
 machine, never package lists. Answers are cached in `<dataDir>/security/osv-cache.json` for 7 days. Offline: Python
 findings are `medium` with "severity unknown (OSV unreachable)" in `details`, .NET findings get no `fixedIn`; never an
 error.
@@ -159,11 +165,11 @@ Management), and for a transitive one, a direct reference at the fixed version.
 
 ### 4. CodeQL: one database per language
 
-| Project type | `--language`            | Query suite                                   | Build                                       |
-| ------------ | ----------------------- | --------------------------------------------- | ------------------------------------------- |
-| node         | `javascript-typescript` | `codeql/javascript-queries` security-extended | none                                        |
-| python       | `python`                | `codeql/python-queries` security-extended     | none                                        |
-| dotnet       | `csharp`                | `codeql/csharp-queries` security-extended     | `--build-mode=none` (to confirm in phase 0) |
+| Project type | `--language`            | Query suite                                   | Build                           |
+| ------------ | ----------------------- | --------------------------------------------- | ------------------------------- |
+| node         | `javascript-typescript` | `codeql/javascript-queries` security-extended | none                            |
+| python       | `python`                | `codeql/python-queries` security-extended     | none                            |
+| dotnet       | `csharp`                | `codeql/csharp-queries` security-extended     | `--build-mode=none` (confirmed) |
 
 - One folder per language: `<dataDir>/codeql/<language>/{db, db.fingerprint, results.sarif, query-pack.json}`, each
   rebuilt only when its own sources change: the fingerprint hashes the files of that language (JavaScript: as today,
@@ -203,7 +209,7 @@ Settings given in the config are taken as they are, as today.
 - **`init`:** detects the projects and writes `projects`; the `security` script only when the root is a node project;
   VS Code entries with whichever command runs scanboard here.
 - **`doctor`:** one line per tool the configured projects need: pnpm (pnpm projects), pip-audit and uv (python projects),
-  the .NET SDK (its version supports `--format json`, to confirm in phase 0); a warning when
+  the .NET SDK (8 or later; the format was checked on 11 only); a warning when
   detection and `projects` disagree.
 
 ### 7. Docs and the skill
@@ -232,6 +238,26 @@ Settings given in the config are taken as they are, as today.
 
 Total: about **8–10 days**. Each phase is a branch merged on its own; phase 1 can ship alone (no new behaviour for
 Node users).
+
+### Phase 0 results (2026-11-30)
+
+Run on Windows with uv 0.13.10, pip-audit 2.10.1, .NET SDK 11.0.100, CodeQL 2.27.6, on throwaway sample projects:
+
+| Question                                                              | Answer                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| uv: pinned lists                                                      | `uv export --frozen --no-hashes --no-emit-project` (all), `--no-dev` (production); `uv pip compile` pins requirements files and a plain `pyproject.toml`, `--group dev` adds the dev group.                                                                                                                                                                        |
+| pip-audit on a pinned list                                            | `-r <list> --no-deps --disable-pip --format json` works (it warns that hashes are better: ignored). 38 vulnerabilities in 5 packages for the uv sample. No severity in its JSON; IDs often `PYSEC-…` with the GHSA in `aliases`.                                                                                                                                   |
+| OSV                                                                   | GHSA records: severity label and CVSS vectors; PyPA records: a CVSS vector only (it can differ from GHSA's); NuGet records: `fixed` versions.                                                                                                                                                                                                                      |
+| `dotnet list package --vulnerable --include-transitive --format json` | Shape as planned (projects › frameworks › top-level and transitive packages, severity `Low`…`Critical`, GHSA URL); exits 0 with findings. The .NET 11 SDK creates `.slnx` solutions; on .NET 10+ framework-provided packages are pruned, so old `System.*` dependencies don't show as transitive. `restore` prints NuGet's own audit warnings (`NU1903`): ignored. |
+| CodeQL Python                                                         | No build; 7 s database + 13 s analysis; `py/sql-injection` found.                                                                                                                                                                                                                                                                                                  |
+| CodeQL C#                                                             | `--build-mode=none` works; 56 s database + 35 s analysis; `cs/sql-injection` and `cs/insecure-sql-connection` found.                                                                                                                                                                                                                                               |
+| SARIF                                                                 | Same structure as JavaScript's (`primaryLocationLineHash` fingerprints): today's `loadFindings` and `fromCodeql` read both unchanged; only the help link is wrong (always `/javascript/`), as expected.                                                                                                                                                            |
+| Semgrep                                                               | `p/python` and `p/csharp` exist.                                                                                                                                                                                                                                                                                                                                   |
+
+Recorded in `test/samples/` (absolute paths and the user name replaced): `pip-audit.json` (descriptions shortened),
+`uv-export-all.txt`, `uv-export-prod.txt`, `Pipfile.lock.sample`, `dotnet-list-vulnerable.json`, three OSV records
+(`osv-GHSA-jjg7-2v4v-x38h.json`, `osv-PYSEC-2024-60.json`, `osv-GHSA-cmhx-cq75-c4mj.json`), `codeql-python.sarif`,
+`codeql-csharp.sarif`.
 
 ## Tests
 

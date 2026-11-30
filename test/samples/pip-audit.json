@@ -1,0 +1,278 @@
+{
+  "dependencies": [
+    {
+      "name": "certifi",
+      "version": "2026.11.20",
+      "vulns": []
+    },
+    {
+      "name": "chardet",
+      "version": "3.0.4",
+      "vulns": []
+    },
+    {
+      "name": "idna",
+      "version": "2.10",
+      "vulns": [
+        {
+          "id": "PYSEC-2024-60",
+          "fix_versions": ["3.7"],
+          "aliases": ["CVE-2024-3651", "GHSA-jjg7-2v4v-x38h"],
+          "description": "### Impact A specially crafted argument to the `idna.encode()` function could consume significant resources. This may le\u2026"
+        },
+        {
+          "id": "PYSEC-2024-60",
+          "fix_versions": ["3.7"],
+          "aliases": ["CVE-2024-3651", "GHSA-jjg7-2v4v-x38h"],
+          "description": "A vulnerability was identified in the kjd/idna library, specifically within the `idna.encode()` function, affecting vers\u2026"
+        },
+        {
+          "id": "PYSEC-2026-215",
+          "fix_versions": ["3.15"],
+          "aliases": ["GHSA-65pc-fj4g-8rjx", "CVE-2026-45409"],
+          "description": "This is the same issue as CVE-2024-3651, however the original remediation in 2024 was not a complete fix. Payloads such \u2026"
+        },
+        {
+          "id": "PYSEC-2026-215",
+          "fix_versions": ["3.15"],
+          "aliases": ["GHSA-65pc-fj4g-8rjx", "CVE-2026-45409"],
+          "description": "Internationalized Domain Names in Applications (IDNA) for Python provides support for Internationalized Domain Names in \u2026"
+        }
+      ]
+    },
+    {
+      "name": "jinja2",
+      "version": "2.11.2",
+      "vulns": [
+        {
+          "id": "PYSEC-2021-66",
+          "fix_versions": ["2.11.3"],
+          "aliases": ["CVE-2020-28493", "GHSA-g3rq-g295-4j3m", "SNYK-PYTHON-JINJA2-1012994"],
+          "description": "This affects the package jinja2 from 0.0.0 and before 2.11.3. The ReDoS vulnerability is mainly due to the `_punctuation\u2026"
+        },
+        {
+          "id": "PYSEC-2021-66",
+          "fix_versions": ["2.11.3"],
+          "aliases": ["CVE-2020-28493", "GHSA-g3rq-g295-4j3m", "SNYK-PYTHON-JINJA2-1012994"],
+          "description": "This affects the package jinja2 from 0.0.0 and before 2.11.3. The ReDOS vulnerability of the regex is mainly due to the \u2026"
+        },
+        {
+          "id": "PYSEC-2026-1473",
+          "fix_versions": ["3.1.3"],
+          "aliases": ["CVE-2024-22195", "GHSA-h5c8-rqwp-cp95"],
+          "description": "The `xmlattr` filter in affected versions of Jinja accepts keys containing spaces. XML/HTML attributes cannot contain sp\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1474",
+          "fix_versions": ["3.1.4"],
+          "aliases": ["CVE-2024-34064", "GHSA-h75v-3vvj-5mfj"],
+          "description": "The `xmlattr` filter in affected versions of Jinja accepts keys containing non-attribute characters. XML/HTML attributes\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1475",
+          "fix_versions": ["3.1.5"],
+          "aliases": ["GHSA-q2x7-8rv6-6q7h", "CVE-2024-56326"],
+          "description": "An oversight in how the Jinja sandboxed environment detects calls to `str.format` allows an attacker that controls the c\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1471",
+          "fix_versions": ["3.1.6"],
+          "aliases": ["GHSA-cpwx-vrp4-4pq7", "CVE-2025-27516"],
+          "description": "An oversight in how the Jinja sandboxed environment interacts with the `|attr` filter allows an attacker that controls t\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1473",
+          "fix_versions": ["3.1.3"],
+          "aliases": ["CVE-2024-22195", "GHSA-h5c8-rqwp-cp95"],
+          "description": "The `xmlattr` filter in affected versions of Jinja accepts keys containing spaces. XML/HTML attributes cannot contain sp\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1471",
+          "fix_versions": ["3.1.6"],
+          "aliases": ["GHSA-cpwx-vrp4-4pq7", "CVE-2025-27516"],
+          "description": "An oversight in how the Jinja sandboxed environment interacts with the `|attr` filter allows an attacker that controls t\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1474",
+          "fix_versions": ["3.1.4"],
+          "aliases": ["CVE-2024-34064", "GHSA-h75v-3vvj-5mfj"],
+          "description": "The `xmlattr` filter in affected versions of Jinja accepts keys containing non-attribute characters. XML/HTML attributes\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1475",
+          "fix_versions": ["3.1.5"],
+          "aliases": ["GHSA-q2x7-8rv6-6q7h", "CVE-2024-56326"],
+          "description": "An oversight in how the Jinja sandboxed environment detects calls to `str.format` allows an attacker that controls the c\u2026"
+        }
+      ]
+    },
+    {
+      "name": "markupsafe",
+      "version": "3.0.4",
+      "vulns": []
+    },
+    {
+      "name": "pyyaml",
+      "version": "5.3",
+      "vulns": [
+        {
+          "id": "PYSEC-2020-96",
+          "fix_versions": ["5.3.1"],
+          "aliases": ["CVE-2025-50460", "GHSA-6757-jp84-gxfx", "CVE-2020-1747", "GHSA-fm6c-f59h-7mmg"],
+          "description": "A vulnerability was discovered in the PyYAML library in versions before 5.3.1, where it is susceptible to arbitrary code\u2026"
+        },
+        {
+          "id": "PYSEC-2021-142",
+          "fix_versions": ["5.4"],
+          "aliases": ["CVE-2020-14343", "GHSA-8q59-q68h-6hv4"],
+          "description": "A vulnerability was discovered in the PyYAML library in versions before 5.4, where it is susceptible to arbitrary code e\u2026"
+        },
+        {
+          "id": "PYSEC-2021-142",
+          "fix_versions": ["5.4"],
+          "aliases": ["CVE-2020-14343", "GHSA-8q59-q68h-6hv4"],
+          "description": "A vulnerability was discovered in the PyYAML library in versions before 5.4, where it is susceptible to arbitrary code e\u2026"
+        },
+        {
+          "id": "PYSEC-2020-96",
+          "fix_versions": ["5.3.1"],
+          "aliases": ["CVE-2020-1747", "GHSA-6757-jp84-gxfx"],
+          "description": "A vulnerability was discovered in the PyYAML library in versions before 5.3.1, where it is susceptible to arbitrary code\u2026"
+        }
+      ]
+    },
+    {
+      "name": "requests",
+      "version": "2.25.0",
+      "vulns": [
+        {
+          "id": "PYSEC-2023-74",
+          "fix_versions": ["2.31.0"],
+          "aliases": ["CVE-2023-32681", "GHSA-j8r2-6x86-q33q"],
+          "description": "### Impact  Since Requests v2.3.0, Requests has been vulnerable to potentially leaking `Proxy-Authorization` headers to \u2026"
+        },
+        {
+          "id": "PYSEC-2023-74",
+          "fix_versions": ["2.31.0"],
+          "aliases": ["CVE-2023-32681", "GHSA-j8r2-6x86-q33q"],
+          "description": "Requests is a HTTP library. Since Requests 2.3.0, Requests has been leaking Proxy-Authorization headers to destination s\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1873",
+          "fix_versions": ["2.32.0"],
+          "aliases": ["CVE-2024-35195", "GHSA-9wx4-h78v-vm56"],
+          "description": "When using a `requests.Session`, if the first request to a given origin is made with `verify=False`, TLS certificate ver\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1872",
+          "fix_versions": ["2.32.4"],
+          "aliases": ["CVE-2024-47081", "GHSA-9hjg-9r4m-mvj7"],
+          "description": "### Impact  Due to a URL parsing issue, Requests releases prior to 2.32.4 may leak .netrc credentials to third parties f\u2026"
+        },
+        {
+          "id": "PYSEC-2026-2275",
+          "fix_versions": ["2.33.0"],
+          "aliases": ["GHSA-gc5v-m9x4-r6x2", "CVE-2026-25645"],
+          "description": "### Impact The `requests.utils.extract_zipped_paths()` utility function uses a predictable filename when extracting file\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1873",
+          "fix_versions": ["2.32.0"],
+          "aliases": ["CVE-2024-35195", "GHSA-9wx4-h78v-vm56"],
+          "description": "When using a `requests.Session`, if the first request to a given origin is made with `verify=False`, TLS certificate ver\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1872",
+          "fix_versions": ["2.32.4"],
+          "aliases": ["CVE-2024-47081", "GHSA-9hjg-9r4m-mvj7"],
+          "description": "### Impact  Due to a URL parsing issue, Requests releases prior to 2.32.4 may leak .netrc credentials to third parties f\u2026"
+        },
+        {
+          "id": "PYSEC-2026-2275",
+          "fix_versions": ["2.33.0"],
+          "aliases": ["GHSA-gc5v-m9x4-r6x2", "CVE-2026-25645"],
+          "description": "Requests is a HTTP library. Prior to version 2.33.0, the `requests.utils.extract_zipped_paths()` utility function uses a\u2026"
+        }
+      ]
+    },
+    {
+      "name": "urllib3",
+      "version": "1.26.20",
+      "vulns": [
+        {
+          "id": "PYSEC-2026-1999",
+          "fix_versions": ["2.5.0"],
+          "aliases": ["GHSA-pq67-6m6q-mj2v", "CVE-2025-50181"],
+          "description": "urllib3 handles redirects and retries using the same mechanism, which is controlled by the `Retry` object. The most comm\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1998",
+          "fix_versions": ["2.6.0"],
+          "aliases": ["GHSA-gm62-xv2j-4w53", "CVE-2025-66418"],
+          "description": "## Impact  urllib3 supports chained HTTP encoding algorithms for response content according to RFC 9110 (e.g., `Content-\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1994",
+          "fix_versions": ["2.6.0"],
+          "aliases": ["GHSA-2xpw-w6gg-jr37", "CVE-2025-66471"],
+          "description": "### Impact  urllib3's [streaming API](https://urllib3.readthedocs.io/en/2.5.0/advanced-usage.html#streaming-and-i-o) is \u2026"
+        },
+        {
+          "id": "PYSEC-2026-1996",
+          "fix_versions": ["2.6.3"],
+          "aliases": ["CVE-2026-21441", "GHSA-38jv-5279-wg99"],
+          "description": "### Impact  urllib3's [streaming API](https://urllib3.readthedocs.io/en/2.6.2/advanced-usage.html#streaming-and-i-o) is \u2026"
+        },
+        {
+          "id": "PYSEC-2026-141",
+          "fix_versions": ["2.7.0"],
+          "aliases": ["CVE-2026-44431", "GHSA-qccp-gfcp-xxvc"],
+          "description": "### Impact  When following cross-origin redirects for requests made using urllib3\u2019s high-level APIs, such as `urllib3.re\u2026"
+        },
+        {
+          "id": "PYSEC-2026-141",
+          "fix_versions": ["2.7.0"],
+          "aliases": ["CVE-2026-44431", "GHSA-qccp-gfcp-xxvc"],
+          "description": "urllib3 is an HTTP client library for Python. From 1.23 to before 2.7.0, cross-origin redirects followed from the low-le\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1999",
+          "fix_versions": ["2.5.0"],
+          "aliases": ["GHSA-pq67-6m6q-mj2v", "CVE-2025-50181"],
+          "description": "urllib3 handles redirects and retries using the same mechanism, which is controlled by the `Retry` object. The most comm\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1998",
+          "fix_versions": ["2.6.0"],
+          "aliases": ["GHSA-gm62-xv2j-4w53", "CVE-2025-66418"],
+          "description": "## Impact  urllib3 supports chained HTTP encoding algorithms for response content according to RFC 9110 (e.g., `Content-\u2026"
+        },
+        {
+          "id": "PYSEC-2026-1994",
+          "fix_versions": ["2.6.0"],
+          "aliases": ["GHSA-2xpw-w6gg-jr37", "CVE-2025-66471"],
+          "description": "### Impact  urllib3's [streaming API](https://urllib3.readthedocs.io/en/2.5.0/advanced-usage.html#streaming-and-i-o) is \u2026"
+        },
+        {
+          "id": "PYSEC-2026-1996",
+          "fix_versions": ["2.6.3"],
+          "aliases": ["CVE-2026-21441", "GHSA-38jv-5279-wg99"],
+          "description": "### Impact  urllib3's [streaming API](https://urllib3.readthedocs.io/en/2.6.2/advanced-usage.html#streaming-and-i-o) is \u2026"
+        },
+        {
+          "id": "PYSEC-2026-4177",
+          "fix_versions": ["2.8.0"],
+          "aliases": ["GHSA-vxq7-64xx-v4gw", "CVE-2026-97689"],
+          "description": "## Impact  urllib3's [streaming API](https://urllib3.readthedocs.io/en/2.7.0/advanced-usage.html#streaming-and-i-o) is d\u2026"
+        },
+        {
+          "id": "PYSEC-2026-4175",
+          "fix_versions": ["2.8.0"],
+          "aliases": ["CVE-2026-97687", "GHSA-8988-9cw3-xx77"],
+          "description": "## Impact  urllib3 supports configuring TLS independently for an HTTPS proxy and the target server.  `proxy_ssl_context`\u2026"
+        }
+      ]
+    }
+  ],
+  "fixes": []
+}
