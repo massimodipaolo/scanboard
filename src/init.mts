@@ -58,11 +58,17 @@ const eol = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
 // ---------- scanboard.config.json
 if (!read(CONFIG_FILE)) {
   const dataDir = opts['data-dir'] ?? DEFAULTS.dataDir;
-  writeFileSync(
-    join(root, CONFIG_FILE),
-    `${JSON.stringify({ $schema: './node_modules/@massimo.dipaolo/scanboard/config.schema.json', dataDir }, null, 2)}\n`,
+  // no Dockerfile: no image for Scout to scan, so it starts out of "checks" (added back once the project has one)
+  const noImage = !existsSync(join(root, 'Dockerfile'));
+  const config = {
+    $schema: './node_modules/@massimo.dipaolo/scanboard/config.schema.json',
+    dataDir,
+    ...(noImage ? { checks: DEFAULTS.checks.filter((c) => c !== 'scout') } : {}),
+  };
+  writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(config, null, 2)}\n`);
+  done.push(
+    `${CONFIG_FILE}: created (dataDir ${dataDir}${noImage ? '; no Dockerfile, so scout is left out of "checks": add it when there is one' : ''}; every other setting has a default, see the README)`,
   );
-  done.push(`${CONFIG_FILE}: created (dataDir ${dataDir}; every other setting has a default, see the README)`);
 }
 let project;
 try {

@@ -1,0 +1,48 @@
+# Changelog
+
+## 0.2.0
+
+### Breaking: two files renamed
+
+- `security-suppressions.json` is now **`scanboard.suppressions.json`**, next to `scanboard.config.json`. The old
+  name is no longer read.
+- The config schema `schema.json` is now **`config.schema.json`**.
+
+To upgrade a project set up with 0.1.0:
+
+```bash
+git mv security-suppressions.json scanboard.suppressions.json
+```
+
+and in `scanboard.config.json`, point `$schema` to `./node_modules/@massimo.dipaolo/scanboard/config.schema.json`.
+Optionally, add `"$schema": "./node_modules/@massimo.dipaolo/scanboard/suppressions.schema.json"` to the suppressions
+file (`scanboard init` writes both for a new project).
+
+### Added
+
+- **`report.html`**, next to `report.md` and `findings.json`: filters by severity, check, area and text (kept in the
+  URL), each finding's details under it, file links that open VS Code at the line, a button that copies a suppression
+  entry, and a reload every few seconds while a check runs. A single file that loads nothing from the network; a
+  Content-Security-Policy lets only its own style and script run.
+- **`--open`** opens `report.html` in the browser at the end of a run, also with `--report-only`.
+- **`suppressions.schema.json`**: the editor checks each suppression as the run does (a finding ID, a reason of at
+  least a sentence, a `YYYY-MM-DD` expiry).
+
+### Changed
+
+- The reports cover the checks in `checks`, plus any named on the command line or running: a check taken out of
+  `checks` no longer shows its last result.
+- `scanboard doctor` warns about a missing tool or image only when a configured check needs it, and reports `scout`
+  configured without a Dockerfile to build the image.
+- `scanboard init` in a project without a Dockerfile leaves `scout` out of `checks`, since there is no image for it to
+  scan (add it back once there is one).
+
+### Fixed
+
+- The image secret scan no longer reports Node.js's own C/C++ headers (`usr/local/include/node/`, in every official
+  node image), where a V8 constant tripped gitleaks' generic API key rule.
+
+## 0.1.0
+
+First release: pnpm audit, Docker Scout, gitleaks, Semgrep and CodeQL in parallel, one report of every open finding,
+stable finding IDs, suppressions with reasons, `scanboard init` and `scanboard doctor`, and the scanboard-fix skill.

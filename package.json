@@ -1,6 +1,6 @@
 {
   "name": "@massimo.dipaolo/scanboard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "On-demand security checks for Next.js + pnpm + Docker projects: pnpm audit, Docker Scout, gitleaks, Semgrep and CodeQL in parallel, one report of every open finding.",
   "license": "MIT",
   "author": "Massimo Di Paolo",
@@ -30,7 +30,8 @@
     "config.schema.json",
     "suppressions.schema.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=22"
