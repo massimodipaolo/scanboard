@@ -1,0 +1,6 @@
+{
+  "$schema": "./config.schema.json",
+  "checks": ["audit", "secrets", "semgrep", "codeql"],
+  "areas": { "app": ["src/"], "scripts": [], "tests": ["test/"] },
+  "codeql": { "pathsIgnore": ["node_modules", "dist"] }
+}
