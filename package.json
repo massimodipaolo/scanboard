@@ -1,7 +1,7 @@
 {
   "name": "@massimo.dipaolo/scanboard",
-  "version": "0.2.0",
-  "description": "On-demand security checks for Next.js + pnpm + Docker projects: pnpm audit, Docker Scout, gitleaks, Semgrep and CodeQL in parallel, one report of every open finding.",
+  "version": "0.3.0",
+  "description": "On-demand security checks for Node (pnpm), Python and .NET projects: dependency audits, Docker Scout, gitleaks, Semgrep and CodeQL in parallel, one report of every open finding.",
   "license": "MIT",
   "author": "Massimo Di Paolo",
   "repository": {
@@ -18,7 +18,12 @@
     "semgrep",
     "gitleaks",
     "docker-scout",
-    "sast"
+    "sast",
+    "python",
+    "dotnet",
+    "pip-audit",
+    "uv",
+    "nuget"
   ],
   "type": "module",
   "bin": {

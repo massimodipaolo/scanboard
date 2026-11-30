@@ -1,6 +1,6 @@
 # Plan: Python and .NET projects
 
-Status: phases 0 to 3 done, phase 4 (docs, skill, release) next · target release 0.3.0 · written 2026-11-30
+Status: done: 0.3.0 ready to release · target release 0.3.0 · written 2026-11-30
 
 ## Goal
 
@@ -319,6 +319,29 @@ Recorded in `test/samples/` (absolute paths and the user name replaced): `pip-au
   and Newtonsoft.Json 12.0.1, a test project with System.Text.Json 8.0.0 only. **End to end** from `dist/`:
   10 audit findings, all with a fixed version above the installed one, System.Text.Json the only dev dependency;
   CodeQL `cs/sql-injection` and `cs/path-injection`; Semgrep the SQL line. 59 tests.
+
+### Phase 4 results (2026-11-30)
+
+- README (projects, the npx install, each audit, OSV, the minimal API note, requirements), `scanboard-fix` skill
+  (how scanboard runs anywhere, verify per type, dependency fixes for npm, PyPI and NuGet), package and plugin
+  descriptions, CHANGELOG, version 0.3.0.
+- `test/fixtures/mixed`: an Express app (`express@4.17.1`, a reflected XSS) in `web/`, the .NET sample in `api/`,
+  and a key leaked from `.env.local` into committed code: only a placeholder is stored, `pnpm fixtures mixed` writes
+  a random key. End to end: audit 16 npm + 10 NuGet findings in one check; CodeQL JavaScript and C# in one run;
+  the key found in the tree and in history (rotate); its value in no report.
+- **Missed in phase 2 and 3, done:** the gitleaks exclusions of section 5 (Python virtual environments and caches,
+  dotnet `bin/`/`obj/` under dotnet projects only, an image's Python packages and .NET runtime), checked with
+  planted copies (skipped there, still found in a node `bin/`).
+- **Found and fixed:** the tree scan read scanboard's own data folder (a leaked key reported again inside CodeQL's
+  database pages): the whole data folder is skipped now. The "no local image" message named a VS Code task that
+  doesn't exist.
+- **Found by the tarball checks, fixed:** through `npx`/`npm exec`, `npm_execpath` is npm's CLI, which the pnpm
+  helper trusted: `npm audit` ran and its report read as clean, so a node project's audit was silently empty (0.2.0
+  too, when run through npx). Now only pnpm's `npm_execpath` is used (its native binary too), and a report without
+  pnpm's shape is an error.
+- **Tarball checks** (0.3.0 packed, run through `npm exec` as npx would): python-uv (30 audit, 3 CodeQL, 3 Semgrep),
+  dotnet-sln (10, 2, 1), mixed (26 = 16 npm + 10 NuGet, 3, 3, the key to rotate), and a root node project installed
+  with `pnpm add -D` and run as `pnpm security` (reported as in 0.2.0). 59 tests.
 
 ## Tests
 

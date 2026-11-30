@@ -54,7 +54,7 @@ import {
   writeFileSync,
   type WriteStream,
 } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import type { Readable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { fmt } from './cli-steps.mjs';
@@ -213,11 +213,16 @@ const script = (name: string, args: string[], logFile: WriteStream) =>
 /**
  * pnpm itself: the copy running this script when started by pnpm, else the one on PATH. On Windows that one is a
  * .cmd, which only cmd.exe can start: the only command run through a shell, with fixed arguments, so it has its own
- * spawn call and `run` never goes through a shell.
+ * spawn call and `run` never goes through a shell. npm_execpath is pnpm's only when pnpm started us: `npx` and
+ * `npm exec` set it to npm's own CLI, which must never stand in for pnpm (its audit doesn't read pnpm-lock.yaml).
  */
 function pnpm(args: string[], logFile?: WriteStream, cwd = root) {
   const execPath = process.env.npm_execpath;
-  if (execPath && /\.[cm]?js$/.test(execPath)) return run(process.execPath, [execPath, ...args], { logFile, cwd });
+  const isPnpm = !!execPath && /pnpm/i.test(`${basename(dirname(dirname(execPath)))}/${basename(execPath)}`);
+  if (execPath && isPnpm && /\.[cm]?js$/.test(execPath)) return run(process.execPath, [execPath, ...args], { logFile, cwd });
+  // pnpm 11+'s native binary (pnpm-native.exe…): run it as it is
+  if (execPath && isPnpm && /pnpm[\w.-]*(\.exe)?$/i.test(basename(execPath)) && !/\.[cm]?js$/.test(execPath))
+    return run(execPath, args, { logFile, cwd });
   if (process.platform !== 'win32') return run('pnpm', args, { logFile, cwd });
   return collect(spawn('cmd.exe', ['/d', '/s', '/c', 'pnpm', ...args], { ...spawnOptions, cwd }), { logFile });
 }
@@ -488,11 +493,16 @@ async function auditNode(p: ProjectSpec, logFile: WriteStream, many: boolean): P
   }
   const parse = async (args: string[]): Promise<AuditReport | string> => {
     const r = await pnpm(['audit', '--json', ...args], logFile, cwd);
+    let report: unknown;
     try {
-      return JSON.parse(r.out) as AuditReport; // exits 1 when it finds something: the JSON tells
+      report = JSON.parse(r.out); // exits 1 when it finds something: the JSON tells
     } catch {
       return `pnpm audit ${args.join(' ')} gave no report (exit ${r.status}): ${tail(r.err || r.out)}`;
     }
+    // pnpm's report has advisories and metadata; anything else (npm's, an error) must never read as "clean"
+    if (typeof report !== 'object' || report === null || !('metadata' in report || 'advisories' in report))
+      return `pnpm audit ${args.join(' ')} gave an unexpected report (exit ${r.status}): ${tail(r.out.slice(0, 300))}`;
+    return report as AuditReport;
   };
   const [all, prod] = await Promise.all([parse([]), parse(['--prod'])]);
   for (const r of [all, prod])

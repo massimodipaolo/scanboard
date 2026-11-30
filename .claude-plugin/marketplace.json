@@ -6,7 +6,7 @@
     {
       "name": "scanboard",
       "source": "./plugins/scanboard",
-      "description": "Fix the findings of scanboard (pnpm security): one verified commit per root cause"
+      "description": "Fix the findings of scanboard (Node, Python, .NET): one verified commit per root cause"
     }
   ]
 }

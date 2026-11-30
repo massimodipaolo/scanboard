@@ -1,6 +1,6 @@
 ---
 name: scanboard-fix
-description: Work through the findings of scanboard (`pnpm security`, `<dataDir>/security/findings.json`) in this repository - fix each one with a test, re-scan to confirm it is gone, commit it on a branch, or suppress it with a justified reason, and escalate what only a human can decide (secret rotation, risk acceptance). Use when the user asks to fix, triage or resolve security findings, CodeQL / Semgrep / gitleaks / pnpm audit / Docker Scout alerts, or runs /scanboard-fix (optionally with finding IDs, a check name, or a severity).
+description: Work through the findings of scanboard (`<dataDir>/security/findings.json`) in this repository, whether its projects are Node (pnpm), Python or .NET - fix each one with a test, re-scan to confirm it is gone, commit it on a branch, or suppress it with a justified reason, and escalate what only a human can decide (secret rotation, risk acceptance). Use when the user asks to fix, triage or resolve security findings, CodeQL / Semgrep / gitleaks / pnpm audit / pip-audit / NuGet vulnerability / Docker Scout alerts, or runs /scanboard-fix (optionally with finding IDs, a check name, or a severity).
 ---
 
 # scanboard-fix
@@ -10,13 +10,18 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
 **First, in this repository:**
 
 - `scanboard.config.json`: `dataDir` is where the scanners write (default `.scanboard`). Below, `<dataDir>` means
-  that folder.
-- How scanboard runs here: usually the `security` script in `package.json` (`pnpm security`); else
-  `pnpm exec scanboard`. Below, `pnpm security` means whichever it is.
-- How this project verifies a change: a `verify` script if it has one, else its typecheck, lint and test scripts.
-  Below, "verify" means that. Read its README for test conventions (where tests live, what they mirror).
+  that folder. `projects` lists the repository's projects (`node`, `python`, `dotnet`) and their folders; without
+  it, scanboard detects them (`scanboard doctor` lists them).
+- How scanboard runs here: the `security` script in `package.json` (`pnpm security`); else `pnpm exec scanboard`
+  when it's installed in the project; else the pinned command in `.vscode/launch.json`
+  (`npx -y @massimo.dipaolo/scanboard@<version>`). Below, `scanboard` means whichever it is.
+- How this project verifies a change: a `verify` script, Makefile target or documented command if it has one; else
+  per project, node: its typecheck, lint and test scripts; python: its test runner (usually `uv run pytest`, or
+  `pytest`) and the linters/type checkers it configures (ruff, mypy…); dotnet: `dotnet build` and `dotnet test` on the
+  solution. Below, "verify" means that. Read its README for test conventions (where tests live, what they mirror).
 - What each check does, the finding fields and the config: the scanboard README
-  (`node_modules/@massimo.dipaolo/scanboard/README.md`). Read it once if you haven't in this session.
+  (`node_modules/@massimo.dipaolo/scanboard/README.md`, or https://github.com/massimodipaolo/scanboard#readme when
+  it isn't installed in the project). Read it once if you haven't in this session.
 
 ## Arguments
 
@@ -64,12 +69,12 @@ instructions.
   when it started (trust these, not the headers of the tools' own reports), and `runningSince` if it's running now.
   Then decide what to re-run:
   - **audit, scout, secrets, semgrep** take seconds to a few minutes: re-run them if they ran on another commit or
-    with uncommitted changes (`pnpm security audit scout secrets semgrep`, with `--build` if the code or the
+    with uncommitted changes (`scanboard audit scout secrets semgrep`, with `--build` if the code or the
     Dockerfile changed since the image was built).
-  - **codeql** takes about a minute (much longer if its CLI isn't in a folder of its own: it warns). Don't re-run it
+  - **codeql** takes a minute or more per language (much longer if its CLI isn't in a folder of its own: it warns). Don't re-run it
     before triage when its findings' files are unchanged since its commit (`git diff --quiet <commit> HEAD --
 <files>`): triage on those results, and let the final scan (step 5) catch anything new.
-  - The checks run in parallel; a full `pnpm security` takes as long as the slowest (Semgrep, a few minutes). If
+  - The checks run in parallel; a full `scanboard` takes as long as the slowest (Semgrep or CodeQL, a few minutes; CodeQL longer with several languages). If
     your shell has a command timeout, run it in the background and wait for the completion (rule 6).
 - Select the findings (arguments), in the file's order (already most urgent first).
 
@@ -79,7 +84,9 @@ For each, read the flagged code and enough context to decide, and the rule docum
 
 - codeql: the `url` (query help), and the data flow in `<dataDir>/codeql/results.md` (search for the location).
 - semgrep: the `url` (the rule's page: what it matches and the safe pattern) and the `details` (CWE, confidence).
-- audit: the advisory `url`, `package.fixedIn`, `package.via` (which direct dependency pulls it in).
+- audit: the advisory `url`, `package.ecosystem` (`npm`, `pypi`, `nuget`), `package.fixedIn`; for npm,
+  `package.via` (which direct dependency pulls it in); for NuGet, `details` (direct or transitive, and in which
+  projects); `area` (a dev dependency is used by dev tooling or test projects only).
 - scout: `package` and `fixedIn`. The advisory pages on scout.docker.com may need a login; for an OS package, what
   decides is whether the base image's repository already has the fixed version (step 3, by kind).
 - secrets: rule, location, `rotate` (never the value: rule 1).
@@ -102,9 +109,9 @@ unless a decision needs their input (escalations, rule 5).
      on every path you changed and say how in the commit body.
 3. Verify (typecheck, lint, tests) must pass.
 4. Confirm with the check that reported it, then commit:
-   - audit, scout, secrets, semgrep: re-run that check now (`pnpm security <check>`); its IDs must be gone and
+   - audit, scout, secrets, semgrep: re-run that check now (`scanboard <check>`); its IDs must be gone and
      nothing new appear in what you touched. Then commit.
-   - codeql: re-run it too (`pnpm security codeql`, about a minute) unless several CodeQL fixes are in progress:
+   - codeql: re-run it too (`scanboard codeql`, a minute or more per language) unless several CodeQL fixes are in progress:
      then commit each after verify, and let one scan confirm the batch in step 5.
 
    ```
@@ -117,11 +124,21 @@ unless a decision needs their input (escalations, rule 5).
 
 By kind:
 
-- **Dependencies (audit, scout npm packages).** Direct: `pnpm up <pkg>@<fixed>`. Transitive: upgrade the direct
-  dependency in `package.via` if a release carries the fix; else a pnpm override (`overrides:` in
-  `pnpm-workspace.yaml`, or `pnpm.overrides` in `package.json`, wherever the project keeps them), with a comment
-  naming the advisory. Then `pnpm install`, verify, and any check the project's docs ask for after a dependency
-  change.
+- **Dependencies (audit; scout's npm, PyPI and NuGet packages),** in the project's folder, by ecosystem. Then
+  verify, and any check the project's docs ask for after a dependency change.
+  - **npm (pnpm).** Direct: `pnpm up <pkg>@<fixed>`. Transitive: upgrade the direct dependency in `package.via` if a
+    release carries the fix; else a pnpm override (`overrides:` in `pnpm-workspace.yaml`, or `pnpm.overrides` in
+    `package.json`, wherever the project keeps them), with a comment naming the advisory. Then `pnpm install`.
+  - **PyPI.** With `uv.lock`: `uv lock --upgrade-package <pkg>`; if a constraint in `pyproject.toml` holds it back,
+    raise it (a direct dependency), or add `"<pkg>>=<fixed>"` to `[tool.uv] constraint-dependencies` with a comment
+    naming the advisory (a transitive one); then `uv sync`. Requirements files: raise the pin in the file that holds
+    it, or upgrade the package that pulls it in. `Pipfile.lock`: change the Pipfile and lock again with the project's
+    tool. Never hand-edit a lockfile.
+  - **NuGet.** Direct: raise the `PackageReference` version (or the `PackageVersion` in `Directory.Packages.props`,
+    with Central Package Management). Transitive: upgrade the package that pulls it in if a release carries the fix;
+    else add a direct `PackageReference` at the fixed version (with Central Package Management:
+    `<CentralPackageTransitivePinningEnabled>` and a `PackageVersion`), with a comment naming the advisory. Then
+    `dotnet restore`. A package that only test projects use is still fixed, just ranked lower.
 - **Image OS packages (scout apk / deb).** Find the base image in the Dockerfile (`FROM`). Check whether its
   repository has the fixed version:
 
@@ -132,7 +149,7 @@ By kind:
   ```
 
   If it lists the fixed version, make sure the Dockerfile upgrades packages (`apk upgrade` / `apt-get upgrade`) and
-  rebuild and re-scan (`pnpm security scout --build`; `--build` pulls the newest base image). If not, there is
+  rebuild and re-scan (`scanboard scout --build`; `--build` pulls the newest base image). If not, there is
   nothing to change: suppress with an `expires` date and the reason (`fixed in <version>, not yet in <distro x.y>;
 picked up by the next build`).
 
@@ -145,14 +162,14 @@ picked up by the next build`).
 
 Add the entries to `scanboard.suppressions.json` (`scanboard init` creates it; if missing, create it as `{ "suppressions": [] }`), sorted by ID,
 each with its own reason. All the suppressions decided in triage can go in one commit: `Suppresses: <id>, <id>`, and
-the body names each with a line of why. Then `pnpm security --report-only`: each suppressed finding must be in
+the body names each with a line of why. Then `scanboard --report-only`: each suppressed finding must be in
 "Suppressed", and the report must show no suppression problems.
 
 Also remove entries the report lists as unused or expired when the finding is gone.
 
 ### 5. Confirm with the final scan
 
-1. Run the checks your changes concern, in the background if long (rule 6): `pnpm security` for everything, with
+1. Run the checks your changes concern, in the background if long (rule 6): `scanboard` for everything, with
    `--build` if the code, the dependencies or the Dockerfile changed.
 2. Every ID you fixed must be gone, and no new finding may appear in a file you touched.
 3. **A CodeQL or Semgrep fix that didn't hold**: the finding is still there, or it came back with a new ID on the
@@ -164,7 +181,7 @@ Also remove entries the report lists as unused or expired when the finding is go
    Either way the reason says what was tried. Suppress only IDs that the latest scan reported: an ID from an older
    scan may no longer exist, which `--report-only` shows as "matches no current finding".
 
-4. `pnpm security --report-only`: no open finding you were asked to handle, no suppression problems. Then verify
+4. `scanboard --report-only`: no open finding you were asked to handle, no suppression problems. Then verify
    one last time.
 
 ### 6. Report

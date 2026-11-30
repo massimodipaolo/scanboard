@@ -8,6 +8,6 @@
     "tests": ["test/"]
   },
   "codeql": {
-    "pathsIgnore": ["node_modules", "dist"]
+    "pathsIgnore": ["node_modules", "dist", "test/fixtures"]
   }
 }

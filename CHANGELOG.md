@@ -1,8 +1,10 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0
 
-Work in progress on the `multi-ecosystem` branch: Python and .NET projects (see `docs/plans/multi-ecosystem.md`).
+Python and .NET projects, and repositories that mix them with Node ones. Nothing changes for a Node project: same
+checks, same report, **same finding IDs** (a test pins those 0.2.0 computes). Upgrading needs no edit; the first
+CodeQL scan rebuilds its database once (its folder layout changed).
 
 ### Added
 
@@ -31,8 +33,19 @@ Work in progress on the `multi-ecosystem` branch: Python and .NET projects (see 
   database once. The reports stay at `<dataDir>/codeql/results.md` / `.html`.
 - Python test files (`test_*.py`, `*_test.py`, `conftest.py`) count as tests; CodeQL help links point to the rule's
   language.
+- The secret scan skips Python virtual environments and caches, the dotnet projects' `bin/` and `obj/`, and in an
+  image the installed Python packages and the shared .NET runtime: third-party content, covered by audit and Scout.
 
-Finding IDs don't change: a test pins those 0.2.0 computes.
+### Fixed
+
+- **Run through `npx` (or `npm exec`), the audit of a node project was silently empty:** npx points `npm_execpath`
+  at npm's CLI, which scanboard took for pnpm, so `npm audit` ran instead and its report, which has no `advisories`,
+  read as "clean". scanboard now uses `npm_execpath` only when it is pnpm's (and runs pnpm's native binary when that
+  started it), and a report that isn't pnpm audit's is an error, never "clean".
+- The working-tree secret scan read scanboard's own output folder, where CodeQL's databases hold copies of the
+  sources: a leaked key was reported again at meaningless places inside them. The whole data folder is skipped now
+  (it only holds copies of what is scanned at its source).
+- The "no local image" message pointed to a VS Code task `init` doesn't create: it now says `scanboard --build`.
 
 ## 0.2.0
 

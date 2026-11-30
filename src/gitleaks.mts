@@ -7,8 +7,8 @@
  *   scanboard tool gitleaks image --image my-tag    # another local image (default: image.name, or <folder>:local)
  *
  *   history  every commit of every branch and tag: also commits made before a hook existed, or with --no-verify
- *   tree     the working tree including git-ignored files: build output (.next), the data folder, logs, anything that
- *            could be committed, pasted or shipped by mistake
+ *   tree     the working tree including git-ignored files: build output (.next), local data, logs, anything that
+ *            could be committed, pasted or shipped by mistake (not scanboard's own output folder: copies of the rest)
  *   image    the filesystem of a local Docker image (`docker export`): checks that no secret was baked in
  *
  * Besides gitleaks' default rules, every scan looks for the literal values of the secrets in the project's env files
@@ -26,7 +26,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createSteps, fmt } from './cli-steps.mjs';
-import { envFilesOf, loadProjectOrExit, type Allowlist } from './config.mjs';
+import { envFilesOf, loadProjectOrExit, projectDir, type Allowlist } from './config.mjs';
 
 const project = loadProjectOrExit();
 
@@ -169,6 +169,30 @@ const NODE_RUNTIME: Allowlist = {
   paths: [String.raw`(^|!)usr[\\/]local[\\/]include[\\/]node[\\/]`],
 };
 
+const PYTHON_ENVS: Allowlist = {
+  description: 'Python virtual environments and caches: third-party packages (pip-audit and Docker Scout cover them)',
+  paths: [String.raw`(^|[\\/!])\.?venv[\\/]`, String.raw`(^|[\\/!])(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache)[\\/]`],
+};
+const PYTHON_RUNTIME: Allowlist = {
+  description: "packages installed into an image's Python (Docker Scout covers them)",
+  paths: [String.raw`(^|!)usr[\\/](local[\\/])?lib[\\/]python3[^\\/]*[\\/](site|dist)-packages[\\/]`],
+};
+const DOTNET_RUNTIME: Allowlist = {
+  description: "the shared .NET runtime in an image (Microsoft's, not ours)",
+  paths: [String.raw`(^|!)usr[\\/]share[\\/]dotnet[\\/]`],
+};
+/** bin/ and obj/ under the dotnet projects only: build output, copies of the sources; elsewhere a bin/ can be source */
+const dotnetBuildOutput = (): Allowlist[] => {
+  const dirs = project.projects.filter((p) => p.type === 'dotnet').map(projectDir);
+  if (!dirs.length) return [];
+  return [
+    {
+      description: "the dotnet projects' build output (bin/, obj/): copies of the sources and packages",
+      paths: dirs.map((d) => `${d === '.' ? '^' : folderPattern(d)}(.*[\\\\/])?(bin|obj)[\\\\/]`),
+    },
+  ];
+};
+
 const ALLOWLISTS: Record<Scan, Allowlist[]> = {
   history: [], // a committed .env, build output or anything else is a finding
   tree: [
@@ -176,12 +200,16 @@ const ALLOWLISTS: Record<Scan, Allowlist[]> = {
     { description: "git's own files: the history scan reads the commits", paths: [String.raw`^\.git[\\/]`] },
     // the project's own, from scanboard.config.json (gitleaks.allowlists)
     ...project.config.gitleaks.allowlists,
-    { description: "this script's reports and the image export", paths: [folderPattern(outRel)] },
+    // reports, the image export, CodeQL's databases (copies of the sources): all derived from what is scanned at its
+    // source, so a secret there is reported where it really is, not again at a meaningless place
+    { description: "scanboard's own output: reports, the image export, CodeQL databases", paths: [folderPattern(project.config.dataDir)] },
     NODE_MODULES,
     NEXT_KEYS,
     SOURCE_MAPS,
+    PYTHON_ENVS,
+    ...dotnetBuildOutput(),
   ],
-  image: [NODE_MODULES, NEXT_KEYS, SOURCE_MAPS, NODE_RUNTIME],
+  image: [NODE_MODULES, NEXT_KEYS, SOURCE_MAPS, NODE_RUNTIME, PYTHON_ENVS, PYTHON_RUNTIME, DOTNET_RUNTIME],
 };
 
 const tomlString = (s: string) => JSON.stringify(s); // a JSON string is a valid TOML basic string
@@ -272,7 +300,7 @@ function runScan(scan: Scan, own: OwnSecret[]): ScanResult {
 
   // image: export the filesystem of a container created (not started) from it, then scan the tar
   if (!docker(['image', 'inspect', imageName]).ok) {
-    const why = `no local image "${imageName}": build it first (VS Code task docker:build, or docker build)`;
+    const why = `no local image "${imageName}": build it first (scanboard --build, or docker build)`;
     if (explicit) {
       console.error(why);
       process.exit(2);

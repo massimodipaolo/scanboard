@@ -10,11 +10,16 @@
  * deliberately old packages, and scanboard's own detection would count them as projects. Here they get their real
  * names back, and the folder becomes a git repository with one commit, as scanboard expects.
  *
+ * A sample that leaks a key (mixed) holds only the placeholder __SCANBOARD_FAKE_KEY__: here it becomes a random value,
+ * written to .env.local too and committed where the placeholder was, so gitleaks finds an own secret to rotate. No
+ * key, fake or not, is ever stored in this repository.
+ *
  * Then, from that folder: `node <this repository>/dist/cli.mjs init` and a scan (after `pnpm build`), or the packed
  * tarball installed there.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -39,17 +44,29 @@ if (existsSync(target) && readdirSync(target).length && !existsSync(join(target,
 rmSync(target, { recursive: true, force: true });
 cpSync(join(here, name), target, { recursive: true });
 
-// the real names back
+// the real names back, and the fake key where its placeholder is
+const PLACEHOLDER = '__SCANBOARD_FAKE_KEY__';
+const key = `shopkey_${randomBytes(16).toString('hex')}`;
+let keyUsed = false;
 const restore = (dir: string) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, e.name);
     if (e.isDirectory()) restore(path);
-    else if (e.name.endsWith('.fixture')) renameSync(path, path.slice(0, -'.fixture'.length));
+    else {
+      const text = readFileSync(path, 'utf8');
+      if (text.includes(PLACEHOLDER)) {
+        writeFileSync(path, text.replaceAll(PLACEHOLDER, key));
+        keyUsed = true;
+      }
+      if (e.name.endsWith('.fixture')) renameSync(path, path.slice(0, -'.fixture'.length));
+    }
   }
 };
 restore(target);
+// where secrets belong, git-ignored: the copy in the code is the leak
+if (keyUsed) writeFileSync(join(target, '.env.local'), `SHOP_API_KEY=${key}\n`);
 writeFileSync(join(target, MARKER), `made by test/fixtures/make.mts from the ${name} sample\n`);
-writeFileSync(join(target, '.gitignore'), `${MARKER}\n.scanboard/\n.venv/\n__pycache__/\nbin/\nobj/\nnode_modules/\n`);
+writeFileSync(join(target, '.gitignore'), `${MARKER}\n.env.local\n.scanboard/\n.venv/\n__pycache__/\nbin/\nobj/\nnode_modules/\n`);
 
 const git = (...args: string[]) => {
   const r = spawnSync('git', ['-c', 'user.name=scanboard fixtures', '-c', 'user.email=fixtures@example.invalid', ...args], {
