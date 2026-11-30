@@ -1,0 +1,12 @@
+{
+  "name": "scanboard",
+  "description": "scanboard's Claude Code plugin: the scanboard-fix skill, which turns scanboard findings into tested fixes, justified suppressions or escalations",
+  "owner": { "name": "Massimo Di Paolo" },
+  "plugins": [
+    {
+      "name": "scanboard",
+      "source": "./plugins/scanboard",
+      "description": "Fix the findings of scanboard (pnpm security): one verified commit per root cause"
+    }
+  ]
+}

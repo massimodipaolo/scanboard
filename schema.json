@@ -1,0 +1,114 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "scanboard.config.json",
+  "description": "scanboard settings. Every one is optional: the defaults suit a Next.js + pnpm + Docker project.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "dataDir": {
+      "description": "Git-ignored folder for every scanner's output (<dataDir>/security, /codeql, /gitleaks, /semgrep).",
+      "type": "string",
+      "default": ".scanboard"
+    },
+    "checks": {
+      "description": "The checks `scanboard` runs when none is named.",
+      "type": "array",
+      "items": { "enum": ["audit", "scout", "secrets", "semgrep", "codeql"] },
+      "minItems": 1,
+      "uniqueItems": true,
+      "default": ["audit", "scout", "secrets", "semgrep", "codeql"]
+    },
+    "image": {
+      "description": "The Docker image Scout and the image secret scan read, and how `scanboard --build` builds it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "description": "Default: <folder>:local.", "type": "string" },
+        "context": { "description": "Build context.", "type": "string", "default": "." },
+        "dockerfile": { "description": "Dockerfile path, when it isn't <context>/Dockerfile.", "type": "string" },
+        "buildArgs": {
+          "description": "Extra `docker build` arguments, e.g. [\"--secret\", \"id=npm_token,env=NPM_TOKEN\"].",
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        }
+      }
+    },
+    "areas": {
+      "description": "Path prefixes (or exact file names) that decide a finding's area, hence how urgent it is. Test files (*.test.*, *.spec.*) are tests wherever they are.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["src/", "app/", "pages/", "components/", "lib/", "middleware.ts", "middleware.js", "proxy.ts", "proxy.js"]
+        },
+        "scripts": { "type": "array", "items": { "type": "string" }, "default": ["scripts/"] },
+        "tests": { "type": "array", "items": { "type": "string" }, "default": ["test/", "tests/", "__tests__/", "e2e/"] }
+      }
+    },
+    "envFiles": {
+      "description": "Env files whose secret values gitleaks also looks for everywhere else. Default: every .env* in the project root except examples, samples and templates.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "gitleaks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowlists": {
+          "description": "Extra paths the working-tree secret scan skips: content that is not yours (third-party datasets, generated copies). Say why in the description.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["description", "paths"],
+            "properties": {
+              "description": { "type": "string" },
+              "paths": {
+                "description": "Regular expressions on paths as gitleaks reports them (either slash).",
+                "type": "array",
+                "items": { "type": "string" },
+                "minItems": 1
+              }
+            }
+          },
+          "default": []
+        }
+      }
+    },
+    "semgrep": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "configs": {
+          "description": "Semgrep registry rulesets.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^p/[\\w.-]+$" },
+          "minItems": 1,
+          "default": ["p/default", "p/security-audit", "p/owasp-top-ten", "p/dockerfile"]
+        }
+      }
+    },
+    "codeql": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pathsIgnore": {
+          "description": "Folders CodeQL doesn't extract (the data folder is always added).",
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["node_modules", ".next"]
+        },
+        "packCheckDays": {
+          "description": "How often a scan downloads the latest query pack.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 14
+        }
+      }
+    }
+  }
+}

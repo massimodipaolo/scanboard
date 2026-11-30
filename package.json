@@ -1,0 +1,56 @@
+{
+  "name": "@massimodipaolo/scanboard",
+  "version": "0.1.0",
+  "description": "On-demand security checks for Next.js + pnpm + Docker projects: pnpm audit, Docker Scout, gitleaks, Semgrep and CodeQL in parallel, one report of every open finding.",
+  "license": "MIT",
+  "author": "Massimo Di Paolo",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/massimodipaolo/scanboard.git"
+  },
+  "homepage": "https://github.com/massimodipaolo/scanboard#readme",
+  "keywords": [
+    "security",
+    "nextjs",
+    "pnpm",
+    "docker",
+    "codeql",
+    "semgrep",
+    "gitleaks",
+    "docker-scout",
+    "sast"
+  ],
+  "type": "module",
+  "bin": {
+    "scanboard": "dist/cli.mjs"
+  },
+  "files": [
+    "dist",
+    "plugins/scanboard/skills",
+    "schema.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "verify": "pnpm typecheck && prettier --check . && pnpm test",
+    "prepack": "pnpm build"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "prettier": "3.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5",
+    "vitest": "5.1.2"
+  },
+  "packageManager": "pnpm@12.15.0"
+}

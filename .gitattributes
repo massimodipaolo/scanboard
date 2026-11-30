@@ -1,0 +1,2 @@
+# LF everywhere: the CLI starts with a #!/usr/bin/env node line, which a CRLF breaks on Linux and macOS
+* text=auto eol=lf

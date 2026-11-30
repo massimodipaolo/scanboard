@@ -1,0 +1,8 @@
+{
+  "name": "scanboard",
+  "description": "Fix the findings of scanboard (pnpm security): one verified commit per root cause, suppressions with reasons, escalations for what only a human can decide",
+  "author": { "name": "Massimo Di Paolo" },
+  "homepage": "https://github.com/massimodipaolo/scanboard",
+  "repository": "https://github.com/massimodipaolo/scanboard",
+  "license": "MIT"
+}
