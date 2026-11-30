@@ -36,6 +36,7 @@ scanboard                     # the configured checks (default all five), in par
 scanboard audit scout         # some checks; the others keep their last result in the report
 scanboard --build             # rebuild the image first (scout and the image secret scan read it)
 scanboard --report-only       # no scan: rewrite the report (after editing scanboard.suppressions.json)
+scanboard --open              # then open report.html in the browser (with a scan or --report-only)
 scanboard tool codeql …       # one scanner on its own, with its options (--help): gitleaks, semgrep, codeql
 scanboard init [--plugin | --skill]
 scanboard doctor
@@ -49,8 +50,17 @@ CodeQL CLI) is skipped; naming it makes that an error.
 
 ## The report
 
-`<dataDir>/security/report.md` (default `.scanboard/security/report.md`), and the same as JSON in `findings.json`,
-which the skill reads.
+In `<dataDir>/security/` (default `.scanboard/security/`), three views of the same results:
+
+- **`report.html`**, to read in a browser (`--open`): filters by severity, check, area and text, kept in the URL; each
+  finding's details folded under it; file links that open VS Code at the line; a button that copies a suppression
+  entry (with an empty reason, to write). While a check runs, the page reloads itself. It is a single file that loads
+  nothing from the network, and a Content-Security-Policy lets only its own style and script run: scanner output is
+  always shown as text.
+- **`report.md`**, the same in Markdown: the VS Code preview, a terminal, or a pull request.
+- **`findings.json`**, for scripts and the skill.
+
+All three have:
 
 - **Checks:** what each scanned, its result, when and on which commit it last ran, and how long it took. A ⚠️ marks a
   check that ran on another state of the code. While a check runs, its row shows "⏳ running since …" and the

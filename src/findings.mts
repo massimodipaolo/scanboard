@@ -1,7 +1,7 @@
 /**
  * The common shape of a security finding, whichever check reported it, and everything `scanboard` (src/run.mts) does
  * with findings that doesn't touch the outside world: converting each tool's output,
- * giving every finding a stable ID, applying suppressions, and rendering the Markdown report. Kept free of side effects
+ * giving every finding a stable ID, applying suppressions, and rendering the Markdown report (the HTML one: report-html.mts). Kept free of side effects
  * so it can be tested on sample tool output (test/findings.test.ts).
  *
  * Never put a secret value in a finding: gitleaks findings carry the rule, the place and the fingerprint only.
@@ -456,7 +456,7 @@ export function byPriority(a: SecurityFinding, b: SecurityFinding): number {
 
 // ---------- Markdown report
 
-const CHECK_LABEL: Record<Check, string> = {
+export const CHECK_LABEL: Record<Check, string> = {
   audit: 'pnpm audit',
   scout: 'Docker Scout',
   secrets: 'gitleaks',
@@ -473,7 +473,7 @@ export const mdEscape = (s: string) =>
     .replace(/\r?\n/g, ' ');
 const code = (s: string) => `\`${s.replace(/`/g, "'")}\``;
 
-function fmtMs(ms: number): string {
+export function fmtMs(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
   const s = Math.round(ms / 1000); // round once: 119.6 s is 2m 0s, not 1m 60s

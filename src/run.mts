@@ -5,6 +5,7 @@
  *   scanboard audit scout           # some of them (the others keep their last result in the report)
  *   scanboard --build               # rebuild the Docker image first (scout and the image secret scan read it)
  *   scanboard --report-only         # no scan: rebuild the report from the last results (after editing suppressions)
+ *   scanboard --open                # then open report.html in the browser (also with --report-only)
  *
  *   audit    pnpm audit: known vulnerabilities in the dependencies (production and dev, told apart)
  *   scout    Docker Scout: CVEs in the image (OS packages, Node, the npm packages it ships)
@@ -18,6 +19,8 @@
  * Output in <dataDir>/security/:
  *   report.md        every check's status and every open finding, most urgent first, with its fix; rewritten when
  *                    each check starts and ends, so a running check shows as such
+ *   report.html      the same in a page with filters, links that open VS Code at the line, and copyable suppression
+ *                    entries (src/report-html.mts); reloads itself while a check runs
  *   findings.json    the same, for scripts and the scanboard-fix skill
  *   checks/<check>.json   each check's last result: a run of some checks keeps the others' results
  *   checks/<check>.running.json   while a check runs: this run's process ID and the start time
@@ -74,24 +77,30 @@ import {
   type Suppression,
   type SuppressionCheck,
 } from './findings.mjs';
+import { renderHtmlReport } from './report-html.mjs';
 
-const USAGE = `Usage: scanboard [audit] [scout] [secrets] [semgrep] [codeql] [--build] [--image <name>] [--report-only]
+const USAGE = `Usage: scanboard [audit] [scout] [secrets] [semgrep] [codeql] [--build] [--image <name>] [--report-only] [--open]
 
   audit | scout | secrets | semgrep | codeql   the checks to run (default: "checks" in scanboard.config.json, or all five)
   --build          rebuild the Docker image first (docker build --pull, with image.* from scanboard.config.json)
   --image <name>   image for scout and the image secret scan (default: image.name, or <folder>:local)
-  --report-only    run nothing: rebuild report.md and findings.json from the last results
+  --report-only    run nothing: rebuild the reports and findings.json from the last results
+  --open           open report.html in the browser at the end
   -h, --help
 
 Other commands: scanboard init · scanboard doctor · scanboard tool <gitleaks|semgrep|codeql> [options]`;
 
-let parsed: { values: { build?: boolean; image?: string; 'report-only'?: boolean; help?: boolean }; positionals: string[] };
+let parsed: {
+  values: { build?: boolean; image?: string; 'report-only'?: boolean; open?: boolean; help?: boolean };
+  positionals: string[];
+};
 try {
   parsed = parseArgs({
     options: {
       build: { type: 'boolean' },
       image: { type: 'string' },
       'report-only': { type: 'boolean' },
+      open: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: true,
@@ -409,6 +418,7 @@ function unmark(c: Check) {
 
 interface Report {
   reportPath: string;
+  htmlPath: string;
   jsonPath: string;
   s: SuppressionCheck;
   results: Partial<Record<Check, CheckResult>>;
@@ -444,8 +454,11 @@ function writeReport(): Report {
   const startedAt = Object.fromEntries(Object.entries(running).map(([c, m]) => [c, m.startedAt])) as Partial<Record<Check, number>>;
   const generatedAt = Date.now();
   const reportPath = join(out, 'report.md');
+  const htmlPath = join(out, 'report.html');
   const jsonPath = join(out, 'findings.json');
-  writeFileSync(reportPath, renderReport(results, s, { generatedAt, commit, dirty, branch, rootFromReport: '../..', running: startedAt }));
+  const ctx = { generatedAt, commit, dirty, branch, rootFromReport: '../..', running: startedAt };
+  writeFileSync(reportPath, renderReport(results, s, ctx));
+  writeFileSync(htmlPath, renderHtmlReport(results, s, { ...ctx, root }));
   writeFileSync(
     jsonPath,
     JSON.stringify(
@@ -473,7 +486,7 @@ function writeReport(): Report {
       2,
     ),
   );
-  return { reportPath, jsonPath, s, results };
+  return { reportPath, htmlPath, jsonPath, s, results };
 }
 
 /** writeReport, or exit 2 if scanboard.suppressions.json can't be read (nothing sensible to report then). */
@@ -497,6 +510,19 @@ process.on('exit', () => {
   }
 });
 process.on('SIGINT', () => process.exit(130));
+
+/** The default browser, through the platform's opener; a failure only means opening the file by hand. */
+function openInBrowser(file: string) {
+  const [cmd, args] =
+    process.platform === 'win32' ? ['explorer.exe', [file]] : process.platform === 'darwin' ? ['open', [file]] : ['xdg-open', [file]];
+  try {
+    spawn(cmd, args, { detached: true, stdio: 'ignore' })
+      .on('error', () => console.log(`Couldn't open the browser: open ${file} yourself.`))
+      .unref();
+  } catch {
+    console.log(`Couldn't open the browser: open ${file} yourself.`);
+  }
+}
 
 // ---------- main
 
@@ -607,10 +633,12 @@ if (s.open.some((f) => f.rotate))
   console.log('\n🔑 Secrets to rotate: see the report. Removing a committed or shipped key does not undo the exposure.');
 const problems = s.unused.length + s.expired.length + s.invalid.length;
 if (problems) console.log(`\n${problems} problem(s) in ${rel(suppressionsFile)}: see the end of the report.`);
-console.log(`\nReport:   ${report.reportPath}   (Ctrl+Shift+V in VS Code for the preview)`);
+console.log(`\nReport:   ${report.htmlPath}${opts.open ? '' : '   (--open opens it in the browser)'}`);
+console.log(`          ${report.reportPath}   (Ctrl+Shift+V in VS Code for the preview)`);
 console.log(`Findings: ${report.jsonPath}`);
 if (ranNow.length) console.log(`Logs:     ${logsDir}\n`);
 log(`Done in ${fmt(elapsed())}`);
+if (opts.open) openInBrowser(report.htmlPath);
 
 const failed = ranNow.some((r) => r.status === 'error') || buildFailed || blocked.length > 0;
 process.exit(failed ? 2 : s.open.length ? 1 : 0);

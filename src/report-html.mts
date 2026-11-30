@@ -1,0 +1,497 @@
+/**
+ * The HTML report (<dataDir>/security/report.html): the same checks, findings and suppressions as report.md, in one
+ * self-contained page to read in a browser, with filters (severity, check, area, text), the details of each finding
+ * folded under it, links that open the file at the line in VS Code, and a button that copies a suppression entry.
+ * While a check runs, the page reloads itself every few seconds, keeping the filters and the open findings.
+ *
+ * Every value comes from the scanners (rule texts, advisories, file paths), so none of it is trusted: the page is built
+ * with `html`, which escapes every interpolated value, links are only http(s), vscode://file or relative, and a
+ * Content-Security-Policy allows nothing but this page's own style and script (by hash): no network, no other script.
+ *
+ * Kept free of side effects so it can be tested (test/report-html.test.ts).
+ */
+import { createHash } from 'node:crypto';
+import {
+  CHECK_LABEL,
+  CHECKS,
+  fmtMs,
+  SEVERITIES,
+  type CheckResult,
+  type ReportContext,
+  type SecurityFinding,
+  type Suppression,
+  type SuppressionCheck,
+} from './findings.mjs';
+
+export interface HtmlReportContext extends ReportContext {
+  /** the repository root, absolute: file links open in VS Code at vscode://file/<root>/<file>:<line> */
+  root: string;
+}
+
+// ---------- escaping: a value goes into the page only through `html`
+
+class Raw {
+  constructor(readonly s: string) {}
+}
+type Part = string | number | boolean | undefined | null | Raw | Part[];
+
+export const esc = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+const part = (v: Part): string =>
+  v instanceof Raw ? v.s : Array.isArray(v) ? v.map(part).join('') : v === undefined || v === null || v === false ? '' : esc(String(v));
+
+/** A template whose every `${value}` is escaped, unless it is itself the result of `html`. */
+function html(strings: TemplateStringsArray, ...values: Part[]): Raw {
+  let out = strings[0];
+  values.forEach((v, i) => (out += part(v) + strings[i + 1]));
+  return new Raw(out);
+}
+
+/** Only web links: an advisory URL with any other scheme (javascript:, data:, file:) is shown as text. */
+const webUrl = (u: string | undefined) => (u && /^https?:\/\//i.test(u) ? u : undefined);
+
+const encodePath = (p: string) => encodeURI(p).replace(/#/g, '%23').replace(/\?/g, '%3F');
+
+/** vscode://file/C:/repo/src/a.ts:12 (Windows) or vscode://file/home/me/repo/src/a.ts:12 */
+export function editorHref(root: string, file: string, line?: number): string {
+  const abs = `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/${file.replace(/\\/g, '/').replace(/^\/+/, '')}`;
+  return `vscode://file/${encodePath(abs.replace(/^\/+/, ''))}${line ? `:${line}` : ''}`;
+}
+
+// ---------- the page
+
+const SEVERITY_LABEL: Record<(typeof SEVERITIES)[number], string> = {
+  critical: 'Critical',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  note: 'Note',
+};
+
+const date = (t: number) => new Date(t).toLocaleString('en-GB');
+const time = (t: number) => new Date(t).toLocaleTimeString('en-GB', { hour12: false });
+
+function where(f: SecurityFinding, ctx: HtmlReportContext): Raw {
+  if (!f.file) return html`<code>${f.location}</code>`;
+  return html`<a href="${editorHref(ctx.root, f.file, f.line)}" title="Open in VS Code"><code>${f.location}</code></a>`;
+}
+
+function checkResult(r: CheckResult | undefined, open: number): Raw {
+  if (!r) return html`<span class="muted">not run yet</span>`;
+  if (r.status === 'skipped') return html`<span class="status skipped">skipped</span> <span class="muted">${r.reason}</span>`;
+  if (r.status === 'error') return html`<span class="status error">failed</span> <span class="muted">${r.reason}</span>`;
+  if (!r.findings.length) return html`<span class="status clean">clean</span>`;
+  const suppressed = r.findings.length - open;
+  return html`<span class="status findings">${open} open</span
+    >${suppressed > 0 ? html` <span class="muted">(${suppressed} suppressed)</span>` : ''}`;
+}
+
+function checksTable(results: Partial<Record<(typeof CHECKS)[number], CheckResult>>, s: SuppressionCheck, ctx: HtmlReportContext): Raw {
+  const rows = CHECKS.map((c) => {
+    const r = results[c];
+    const open = s.open.filter((f) => f.check === c).length;
+    const stale = !!(r?.commit && ctx.commit && (r.commit !== ctx.commit || r.dirty !== ctx.dirty));
+    const since = ctx.running?.[c];
+    return html`<tr>
+      <th scope="row">${CHECK_LABEL[c]}</th>
+      <td>${r ? r.target : html`<span class="muted">—</span>`}</td>
+      <td>${checkResult(r, open)}</td>
+      <td>
+        ${r ? date(r.ranAt) : html`<span class="muted">—</span>`}${since !== undefined ? html`<div class="running">running since ${time(since)}</div>` : ''}
+      </td>
+      <td>
+        ${r?.commit ? html`<code>${r.commit}${r.dirty ? '+' : ''}</code>${stale ? html` <span class="stale" title="Ran on another state of the code than the current one: re-run it before relying on it">stale</span>` : ''}` : html`<span class="muted">—</span>`}
+      </td>
+      <td>${r ? fmtMs(r.ms) : html`<span class="muted">—</span>`}</td>
+      <td>
+        ${r?.report ? html`<a href="${encodePath(`${ctx.rootFromReport}/${r.report}`)}">${r.report.split('/').pop()}</a>` : html`<span class="muted">—</span>`}
+      </td>
+    </tr>`;
+  });
+  return html`<div class="table-wrap">
+    <table class="checks">
+      <thead>
+        <tr>
+          <th scope="col">Check</th>
+          <th scope="col">Scanned</th>
+          <th scope="col">Result</th>
+          <th scope="col">Ran</th>
+          <th scope="col">Commit</th>
+          <th scope="col">Time</th>
+          <th scope="col">Tool report</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function finding(f: SecurityFinding, ctx: HtmlReportContext, suppression?: Suppression): Raw {
+  const status = suppression ? 'suppressed' : 'open';
+  const pkg = f.package;
+  return html`<details
+    class="finding"
+    id="${f.id}"
+    data-status="${status}"
+    data-severity="${f.severity}"
+    data-check="${f.check}"
+    data-area="${f.area}"
+  >
+    <summary>
+      <span class="sev sev-${f.severity}">${SEVERITY_LABEL[f.severity]}${f.score !== undefined ? ` ${f.score.toFixed(1)}` : ''}</span>
+      <span class="title">${f.title}${f.rotate ? html` <span class="rotate">rotate</span>` : ''}</span>
+      <span class="meta"><code>${f.id}</code> · ${CHECK_LABEL[f.check]} · ${f.area} · <span class="loc">${f.location}</span></span>
+    </summary>
+    <div class="body">
+      <dl>
+        <dt>Rule</dt>
+        <dd><code>${f.rule}</code></dd>
+        <dt>Where</dt>
+        <dd>${where(f, ctx)}</dd>
+        ${
+          pkg
+            ? html`<dt>Package</dt>
+                <dd>
+                  ${pkg.ecosystem}
+                  <code>${pkg.name}@${pkg.version}</code
+                  >${pkg.fixedIn ? html`, fixed in <code>${pkg.fixedIn}</code>` : ', no fix yet'}${pkg.via?.length ? html`<div class="muted">via ${pkg.via.join(' › ')}</div>` : ''}
+                </dd>`
+            : ''
+        }
+        ${
+          f.details
+            ? html`<dt>Details</dt>
+                <dd class="pre">${f.details}</dd>`
+            : ''
+        }
+        <dt>Fix</dt>
+        <dd>${f.fix}</dd>
+        ${
+          f.rotate
+            ? html`<dt>Rotate</dt>
+                <dd>The key's owner must revoke and replace it: deleting the copy doesn't undo the exposure. It can't be suppressed.</dd>`
+            : ''
+        }
+        ${
+          webUrl(f.url)
+            ? html`<dt>More</dt>
+                <dd><a href="${webUrl(f.url)}" rel="noreferrer noopener" target="_blank">${f.url}</a></dd>`
+            : f.url
+              ? html`<dt>More</dt>
+                  <dd><code>${f.url}</code></dd>`
+              : ''
+        }
+        ${
+          suppression
+            ? html`<dt>Suppressed</dt>
+                <dd>
+                  ${suppression.reason}${suppression.expires ? html` <span class="muted">(until ${suppression.expires})</span>` : ''}
+                </dd>`
+            : ''
+        }
+      </dl>
+      <div class="actions">
+        <button type="button" data-copy="${f.id}">Copy ID</button>
+        ${!suppression && !f.rotate ? html`<button type="button" data-suppress="${f.id}" title="A scanboard.suppressions.json entry: write the reason before saving">Copy suppression entry</button>` : ''}
+      </div>
+    </div>
+  </details>`;
+}
+
+function chips(name: string, label: string, values: { value: string; text: string }[]): Raw {
+  return html`<div class="chips" role="group" aria-label="${label}" data-filter="${name}">
+    <span class="chips-label">${label}</span>
+    ${values.map((v) => html`<button type="button" class="chip${name === 'severity' ? ` sev-${v.value}` : ''}" data-value="${v.value}" aria-pressed="true">${v.text} <span class="count"></span></button>`)}
+  </div>`;
+}
+
+export function renderHtmlReport(
+  results: Partial<Record<(typeof CHECKS)[number], CheckResult>>,
+  s: SuppressionCheck,
+  ctx: HtmlReportContext,
+): string {
+  const all = [...s.open, ...s.suppressed.map((x) => x.finding)];
+  const running = CHECKS.filter((c) => ctx.running?.[c] !== undefined);
+  const rotate = s.open.filter((f) => f.rotate).length;
+  const checksPresent = CHECKS.filter((c) => all.some((f) => f.check === c));
+  const areasPresent = [...new Set(all.map((f) => f.area))];
+  const problems = [
+    ...s.unused.map((x) => html`<li><code>${x.id}</code>: matches no current finding (fixed, or the code changed): remove it</li>`),
+    ...s.expired.map((x) => html`<li><code>${x.id}</code>: expired on ${x.expires}: the finding is open again</li>`),
+    ...s.invalid.map((x) => html`<li><code>${String(x.suppression.id)}</code>: ignored, ${x.problem}</li>`),
+  ];
+
+  const body = html`<header>
+      <h1>Security report</h1>
+      <p class="muted">
+        Generated
+        ${date(ctx.generatedAt)}${ctx.commit ? html` · ${ctx.branch ? html`<code>${ctx.branch}</code> at ` : ''}<code>${ctx.commit}</code>${ctx.dirty ? ' + uncommitted changes' : ''}` : ''}
+        · <a href="findings.json">findings.json</a> · <a href="report.md">report.md</a>
+      </p>
+    </header>
+    ${running.length ? html`<p class="banner running-banner" role="status">Running: ${running.map((c) => CHECK_LABEL[c]).join(', ')}. This page reloads until they finish; until then their rows show the previous result.</p>` : ''}
+    ${rotate ? html`<p class="banner rotate-banner"><strong>${rotate} secret(s) to rotate:</strong> the key's owner must revoke and replace it; deleting the copy is not enough.</p>` : ''}
+    <section class="tiles" aria-label="Open findings by severity">
+      ${SEVERITIES.map((sev) => html`<div class="tile sev-${sev}"><span class="n">${s.open.filter((f) => f.severity === sev).length}</span><span>${SEVERITY_LABEL[sev]}</span></div>`)}
+    </section>
+    <section>
+      <h2>Checks</h2>
+      ${checksTable(results, s, ctx)}
+    </section>
+    <section>
+      <h2>Findings</h2>
+      ${
+        all.length
+          ? html`<div class="tabs" role="tablist">
+                <button type="button" role="tab" data-tab="open" aria-selected="true">
+                  Open <span class="count">${s.open.length}</span>
+                </button>
+                <button type="button" role="tab" data-tab="suppressed" aria-selected="false">
+                  Suppressed <span class="count">${s.suppressed.length}</span>
+                </button>
+              </div>
+              <div class="filters">
+                <input type="search" id="q" placeholder="Filter by ID, title, rule, location…" aria-label="Filter findings" />
+                ${chips(
+                  'severity',
+                  'Severity',
+                  SEVERITIES.map((v) => ({ value: v, text: SEVERITY_LABEL[v] })),
+                )}
+                ${chips(
+                  'check',
+                  'Check',
+                  checksPresent.map((v) => ({ value: v, text: CHECK_LABEL[v] })),
+                )}
+                ${chips(
+                  'area',
+                  'Area',
+                  areasPresent.map((v) => ({ value: v, text: v })),
+                )}
+                <div class="toolbar">
+                  <span id="shown" class="muted" aria-live="polite"></span><button type="button" id="expand">Expand all</button
+                  ><button type="button" id="collapse">Collapse all</button>
+                </div>
+              </div>
+              <div id="list">${s.open.map((f) => finding(f, ctx))}${s.suppressed.map((x) => finding(x.finding, ctx, x.suppression))}</div>
+              <p id="empty" class="muted" hidden>No finding matches the filters.</p>`
+          : html`<p class="muted">None.</p>`
+      }
+    </section>
+    ${
+      problems.length
+        ? html`<section>
+            <h2>Suppression file problems</h2>
+            <ul class="problems">
+              ${problems}
+            </ul>
+          </section>`
+        : ''
+    }`;
+
+  const sha = (s: string) => `'sha256-${createHash('sha256').update(s).digest('base64')}'`;
+  const csp = `default-src 'none'; style-src ${sha(STYLE)}; script-src ${sha(SCRIPT)}; img-src 'none'; base-uri 'none'; form-action 'none'`;
+  return `<!doctype html>
+<html lang="en"${running.length ? ' data-running="true"' : ''}>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${esc(csp)}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security report</title>
+<style>${STYLE}</style>
+</head>
+<body>
+<main>
+${body.s}
+</main>
+<script>${SCRIPT}</script>
+</body>
+</html>
+`;
+}
+
+// ---------- style and script: constants, so their hashes in the CSP are fixed
+
+const STYLE = `
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f8; --surface: #ffffff; --text: #1d1d21; --muted: #64646e; --border: #dcdce2; --accent: #2457d6;
+  --critical: #c42b2b; --high: #d4630f; --medium: #a77b00; --low: #2a6fd6; --note: #6b6b75;
+  --critical-bg: #fde8e8; --high-bg: #fdeedd; --medium-bg: #fbf3d5; --low-bg: #e4eefc; --note-bg: #ececef;
+  --ok: #1f7a3d; --warn-bg: #fff6d6; --danger-bg: #fde8e8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141417; --surface: #1d1d22; --text: #e8e8ec; --muted: #9a9aa6; --border: #33333b; --accent: #7aa2ff;
+    --critical: #ff7a7a; --high: #ffa25c; --medium: #e8c14a; --low: #7aa8ff; --note: #a0a0aa;
+    --critical-bg: #3a1c1e; --high-bg: #3a2616; --medium-bg: #352d12; --low-bg: #1b2a44; --note-bg: #2a2a30;
+    --ok: #5fcf85; --warn-bg: #3a3216; --danger-bg: #3a1c1e;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { margin: 0 0 4px; font-size: 1.6rem; }
+h2 { margin: 32px 0 12px; font-size: 1.15rem; }
+a { color: var(--accent); }
+code { font: 0.86em/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+.banner { margin: 16px 0 0; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); }
+.running-banner { background: var(--warn-bg); }
+.rotate-banner { background: var(--danger-bg); }
+.tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 20px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; }
+.tile .n { font-size: 1.6rem; font-weight: 650; line-height: 1.2; }
+.tile.sev-critical { border-left-color: var(--critical); } .tile.sev-high { border-left-color: var(--high); }
+.tile.sev-medium { border-left-color: var(--medium); } .tile.sev-low { border-left-color: var(--low); } .tile.sev-note { border-left-color: var(--note); }
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tbody tr:last-child > * { border-bottom: 0; }
+thead th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.status { font-weight: 600; } .status.clean { color: var(--ok); } .status.findings { color: var(--critical); }
+.status.error { color: var(--critical); } .status.skipped { color: var(--muted); }
+.running { color: var(--medium); font-size: 0.85em; }
+.stale { font-size: 0.78em; padding: 1px 6px; border-radius: 4px; background: var(--warn-bg); color: var(--medium); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; color: var(--muted); font: inherit; cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+input[type="search"] { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chips-label { color: var(--muted); font-size: 0.85rem; min-width: 64px; }
+.chip { font: inherit; font-size: 0.85rem; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); cursor: pointer; }
+.chip[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
+.chip .count { color: var(--muted); }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.toolbar #shown { margin-right: auto; }
+button { font: inherit; }
+.toolbar button, .actions button { font-size: 0.85rem; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.toolbar button:hover, .actions button:hover, .chip:hover { border-color: var(--accent); }
+.finding { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; }
+.finding > summary { list-style: none; cursor: pointer; padding: 10px 12px; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; }
+.finding > summary::-webkit-details-marker { display: none; }
+.finding[open] > summary { border-bottom: 1px solid var(--border); }
+.finding .title { font-weight: 600; overflow-wrap: anywhere; }
+.finding .meta { grid-column: 2; color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.sev { font-size: 0.75rem; font-weight: 650; padding: 2px 8px; border-radius: 4px; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.03em; }
+.sev-critical.sev { color: var(--critical); background: var(--critical-bg); } .sev-high.sev { color: var(--high); background: var(--high-bg); }
+.sev-medium.sev { color: var(--medium); background: var(--medium-bg); } .sev-low.sev { color: var(--low); background: var(--low-bg); }
+.sev-note.sev { color: var(--note); background: var(--note-bg); }
+.rotate { font-size: 0.72rem; font-weight: 650; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; color: var(--critical); background: var(--critical-bg); }
+.body { padding: 10px 12px 12px; }
+dl { display: grid; grid-template-columns: 90px 1fr; gap: 6px 12px; margin: 0; }
+dt { color: var(--muted); font-size: 0.85rem; padding-top: 2px; }
+dd { margin: 0; overflow-wrap: anywhere; }
+dd.pre { white-space: pre-wrap; }
+.actions { display: flex; gap: 8px; margin-top: 12px; }
+.problems li { margin-bottom: 4px; }
+@media (max-width: 640px) {
+  .tiles { grid-template-columns: repeat(3, 1fr); }
+  dl { grid-template-columns: 1fr; gap: 2px; } dd { margin-bottom: 8px; }
+}
+`;
+
+const SCRIPT = `
+(() => {
+  const list = document.getElementById('list');
+  if (!list) return reloadWhileRunning();
+  const items = [...list.querySelectorAll('.finding')];
+  const groups = [...document.querySelectorAll('.chips')];
+  const q = document.getElementById('q');
+  const state = { tab: 'open', q: '', off: {} };
+
+  // the filters live in the URL's #fragment, so a reload (or a bookmark) keeps them
+  try {
+    const p = new URLSearchParams(location.hash.slice(1));
+    if (p.get('tab') === 'suppressed') state.tab = 'suppressed';
+    state.q = p.get('q') || '';
+    for (const g of groups) state.off[g.dataset.filter] = new Set((p.get(g.dataset.filter + '-off') || '').split(',').filter(Boolean));
+  } catch { for (const g of groups) state.off[g.dataset.filter] = new Set(); }
+  q.value = state.q;
+
+  function save() {
+    const p = new URLSearchParams();
+    if (state.tab !== 'open') p.set('tab', state.tab);
+    if (state.q) p.set('q', state.q);
+    for (const [k, v] of Object.entries(state.off)) if (v.size) p.set(k + '-off', [...v].join(','));
+    history.replaceState(null, '', p.toString() ? '#' + p.toString() : location.pathname);
+  }
+
+  function apply() {
+    const needle = state.q.trim().toLowerCase();
+    let shown = 0, inTab = 0;
+    for (const el of items) {
+      const tabOk = el.dataset.status === state.tab;
+      if (tabOk) inTab++;
+      const ok = tabOk && groups.every((g) => !state.off[g.dataset.filter].has(el.dataset[g.dataset.filter])) &&
+        (!needle || el.querySelector('summary').textContent.toLowerCase().includes(needle) || el.querySelector('dl').textContent.toLowerCase().includes(needle));
+      el.hidden = !ok;
+      if (ok) shown++;
+    }
+    for (const t of document.querySelectorAll('[data-tab]')) t.setAttribute('aria-selected', String(t.dataset.tab === state.tab));
+    for (const g of groups)
+      for (const c of g.querySelectorAll('.chip')) {
+        c.setAttribute('aria-pressed', String(!state.off[g.dataset.filter].has(c.dataset.value)));
+        const n = items.filter((el) => el.dataset.status === state.tab && el.dataset[g.dataset.filter] === c.dataset.value).length;
+        c.querySelector('.count').textContent = String(n);
+      }
+    document.getElementById('shown').textContent = shown + ' of ' + inTab + ' shown';
+    document.getElementById('empty').hidden = shown > 0;
+    save();
+  }
+
+  for (const t of document.querySelectorAll('[data-tab]')) t.addEventListener('click', () => { state.tab = t.dataset.tab; apply(); });
+  for (const g of groups)
+    g.addEventListener('click', (e) => {
+      const c = e.target.closest('.chip');
+      if (!c) return;
+      const off = state.off[g.dataset.filter];
+      off.has(c.dataset.value) ? off.delete(c.dataset.value) : off.add(c.dataset.value);
+      apply();
+    });
+  q.addEventListener('input', () => { state.q = q.value; apply(); });
+  document.getElementById('expand').addEventListener('click', () => items.forEach((el) => { if (!el.hidden) el.open = true; }));
+  document.getElementById('collapse').addEventListener('click', () => items.forEach((el) => (el.open = false)));
+
+  async function copy(text, button) {
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const t = document.createElement('textarea');
+      t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove();
+    }
+    const was = button.textContent;
+    button.textContent = 'Copied';
+    setTimeout(() => (button.textContent = was), 1200);
+  }
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.copy) copy(b.dataset.copy, b);
+    // an empty reason on purpose: the entry doesn't apply until someone writes why the finding is acceptable
+    if (b.dataset.suppress) copy(JSON.stringify({ id: b.dataset.suppress, reason: '' }, null, 2), b);
+  });
+
+  // open findings stay open across the reloads of a running scan
+  try {
+    const open = new Set(JSON.parse(sessionStorage.getItem('scanboard-open') || '[]'));
+    for (const el of items) if (open.has(el.id)) el.open = true;
+  } catch {}
+  if (location.hash.length < 2 || !location.hash.includes('=')) {
+    const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (target) { target.open = true; state.tab = target.dataset.status; }
+  }
+  list.addEventListener('toggle', () => {
+    try { sessionStorage.setItem('scanboard-open', JSON.stringify(items.filter((el) => el.open).map((el) => el.id))); } catch {}
+  }, true);
+
+  apply();
+  reloadWhileRunning();
+
+  function reloadWhileRunning() {
+    if (document.documentElement.dataset.running === 'true') setTimeout(() => location.reload(), 5000);
+  }
+})();
+`;
