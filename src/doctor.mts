@@ -6,7 +6,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crowdedAdvice, crowdedInstall, locateCodeql, CODEQL_NOT_FOUND } from './codeql-cli.mjs';
-import { CONFIG_FILE, findRoot, loadProject, type Project } from './config.mjs';
+import { ALL_CHECKS, CONFIG_FILE, findRoot, loadProject, type Project } from './config.mjs';
+
+type Check = (typeof ALL_CHECKS)[number];
 
 type Level = 'ok' | 'warn' | 'fail';
 const lines: { level: Level; what: string; detail: string }[] = [];
@@ -41,7 +43,9 @@ if (project) {
   );
 }
 
-// ---------- tools
+// ---------- tools: a missing one is a warning only when a configured check needs it
+const checks: readonly Check[] = project?.config.checks ?? ALL_CHECKS;
+const uses = (c: Check) => checks.includes(c);
 const major = Number(process.versions.node.split('.')[0]);
 add(major >= 22 ? 'ok' : 'fail', 'node', `${process.versions.node}${major >= 22 ? '' : ': scanboard needs 22 or later'}`);
 const git = run('git', ['--version']);
@@ -49,13 +53,19 @@ add(git.ok ? 'ok' : 'fail', 'git', git.ok ? git.out : 'not found: every check ne
 const pnpm = run('pnpm', ['--version']);
 add(pnpm.ok ? 'ok' : 'fail', 'pnpm', pnpm.ok ? pnpm.out : 'not found: the audit check needs it (npm i -g pnpm)');
 
+// the image: Scout reads it, and the secret scan too when the project builds one
+const dockerfile = project && (project.config.image.dockerfile ?? join(project.config.image.context, 'Dockerfile')).replace(/\\/g, '/');
+const hasDockerfile = !!dockerfile && existsSync(join(root, dockerfile));
+const imageUsers: Check[] = uses('scout') ? ['scout'] : [];
+if (uses('secrets') && hasDockerfile) imageUsers.push('secrets');
+
 const docker = run('docker', ['version', '--format', '{{.Server.Version}}']);
-add(
-  docker.ok ? 'ok' : 'warn',
-  'docker',
-  docker.ok ? `engine ${docker.out}` : 'not running or not installed: scout, semgrep and the image secret scan are skipped',
-);
-if (docker.ok) {
+const dockerUsers = [...new Set<Check>([...imageUsers, ...(uses('semgrep') ? ['semgrep' as const] : [])])];
+if (docker.ok) add('ok', 'docker', `engine ${docker.out}`);
+else if (dockerUsers.length) add('warn', 'docker', `not running or not installed: ${dockerUsers.join(', ')} skipped until then`);
+else add('ok', 'docker', 'not running or not installed: not needed by the configured checks');
+
+if (docker.ok && uses('scout')) {
   const scout = run('docker', ['scout', 'version']);
   add(
     scout.ok ? 'ok' : 'warn',
@@ -64,24 +74,25 @@ if (docker.ok) {
       ? firstLine(scout.out.replace(/^.*?version:?\s*/is, 'version '))
       : 'plugin missing: the scout check is skipped (it comes with Docker Desktop)',
   );
-  if (project) {
-    const image = run('docker', ['image', 'inspect', project.imageName, '--format', '{{.Created}}']);
+}
+if (project) {
+  const image = docker.ok ? run('docker', ['image', 'inspect', project.imageName, '--format', '{{.Created}}']) : undefined;
+  if (image?.ok) add('ok', 'image', `${project.imageName} built ${new Date(image.out).toLocaleString('en-GB')}`);
+  else if (!imageUsers.length) add('ok', 'image', `not used: no ${dockerfile}, and scout isn't in "checks"`);
+  else if (!hasDockerfile)
     add(
-      image.ok ? 'ok' : 'warn',
+      'warn',
       'image',
-      image.ok
-        ? `${project.imageName} built ${new Date(image.out).toLocaleString('en-GB')}`
-        : `${project.imageName} not built yet: scanboard --build builds it`,
+      `scout is in "checks" but there's no ${dockerfile} to build ${project.imageName}: set image.context or image.dockerfile, or take scout out of "checks"`,
     );
-  }
+  else if (docker.ok) add('warn', 'image', `${project.imageName} not built yet: scanboard --build builds it`);
 }
 
 const gitleaks = run('gitleaks', ['version']);
-add(
-  gitleaks.ok ? 'ok' : 'warn',
-  'gitleaks',
-  gitleaks.ok ? gitleaks.out : 'not found: the secrets check is skipped (https://github.com/gitleaks/gitleaks#installing)',
-);
+if (gitleaks.ok) add('ok', 'gitleaks', gitleaks.out);
+else if (uses('secrets'))
+  add('warn', 'gitleaks', 'not found: the secrets check is skipped (https://github.com/gitleaks/gitleaks#installing)');
+else add('ok', 'gitleaks', `not found: not needed, secrets isn't in "checks"`);
 
 // the Semgrep token: only whether it's there, never its value
 const tokenSource = process.env.SEMGREP_APP_TOKEN
@@ -96,7 +107,8 @@ const tokenSource = process.env.SEMGREP_APP_TOKEN
 add('ok', 'semgrep token', tokenSource ? `set (in ${tokenSource})` : 'not set: optional, Semgrep runs without signing in');
 
 const cli = locateCodeql();
-if (!cli) add('warn', 'codeql', `${CODEQL_NOT_FOUND} Until then the codeql check is skipped.`);
+if (!cli && uses('codeql')) add('warn', 'codeql', `${CODEQL_NOT_FOUND} Until then the codeql check is skipped.`);
+else if (!cli) add('ok', 'codeql', `not found: not needed, codeql isn't in "checks"`);
 else {
   const v = run(cli, ['version', '--format=terse']);
   const crowded = crowdedInstall(cli);
@@ -115,6 +127,6 @@ const missing = lines.filter((l) => l.level !== 'ok').length;
 console.log(
   missing
     ? `\n${missing} thing(s) to look at: the checks that need them are skipped until then.`
-    : '\nReady: pnpm security runs every check.',
+    : '\nReady: pnpm security runs every configured check.',
 );
 process.exit(missing ? 1 : 0);

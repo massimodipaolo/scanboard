@@ -422,11 +422,17 @@ interface Report {
   jsonPath: string;
   s: SuppressionCheck;
   results: Partial<Record<Check, CheckResult>>;
+  /** the checks the report covers */
+  shown: Check[];
 }
 
 function writeReport(): Report {
+  // the configured checks, plus any named in this run or running now: a check taken out of "checks" leaves the report
+  // (its last result stays in checks/<check>.json, and naming it brings it back)
+  const running = runningNow();
+  const shown = CHECKS.filter((c) => project.config.checks.includes(c) || selected.includes(c) || running[c]);
   const results: Partial<Record<Check, CheckResult>> = {};
-  for (const c of CHECKS) {
+  for (const c of shown) {
     try {
       results[c] = JSON.parse(readFileSync(join(checksDir, `${c}.json`), 'utf8')) as CheckResult;
     } catch {
@@ -450,13 +456,12 @@ function writeReport(): Report {
   s.open.sort(byPriority);
   s.suppressed.sort((a, b) => byPriority(a.finding, b.finding));
 
-  const running = runningNow();
   const startedAt = Object.fromEntries(Object.entries(running).map(([c, m]) => [c, m.startedAt])) as Partial<Record<Check, number>>;
   const generatedAt = Date.now();
   const reportPath = join(out, 'report.md');
   const htmlPath = join(out, 'report.html');
   const jsonPath = join(out, 'findings.json');
-  const ctx = { generatedAt, commit, dirty, branch, rootFromReport: '../..', running: startedAt };
+  const ctx = { generatedAt, commit, dirty, branch, rootFromReport: '../..', running: startedAt, checks: shown };
   writeFileSync(reportPath, renderReport(results, s, ctx));
   writeFileSync(htmlPath, renderHtmlReport(results, s, { ...ctx, root }));
   writeFileSync(
@@ -467,7 +472,7 @@ function writeReport(): Report {
         commit,
         dirty,
         branch,
-        checks: CHECKS.map((c) => {
+        checks: shown.map((c) => {
           const r = results[c];
           const runningSince = running[c] ? new Date(running[c].startedAt).toISOString() : undefined;
           if (!r) return { check: c, status: 'not-run', runningSince };
@@ -486,7 +491,7 @@ function writeReport(): Report {
       2,
     ),
   );
-  return { reportPath, htmlPath, jsonPath, s, results };
+  return { reportPath, htmlPath, jsonPath, s, results, shown };
 }
 
 /** writeReport, or exit 2 if scanboard.suppressions.json can't be read (nothing sensible to report then). */
@@ -619,7 +624,7 @@ const report = writeReportOrExit();
 // ---------- summary
 
 console.log('\nChecks:');
-for (const c of CHECKS) {
+for (const c of report.shown) {
   const r = report.results[c];
   const now = ranNow.some((x) => x.check === c) ? '' : r ? ` (from ${new Date(r.ranAt).toLocaleString('en-GB')})` : '';
   const state = !r ? 'not run yet' : r.status === 'findings' ? `${r.findings.length} finding(s)` : r.status;

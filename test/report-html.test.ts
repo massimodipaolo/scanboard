@@ -104,5 +104,6 @@ describe('report.html', () => {
     expect(page).toContain('expired on 2020-01-01');
     expect(page).not.toContain('data-suppress="secrets-22222222"'); // a secret to rotate can't be suppressed
     expect(renderHtmlReport(result([]), none, ctx)).not.toContain('data-running');
+    expect(renderHtmlReport(result([]), none, { ...ctx, checks: ['codeql'] })).not.toContain('Docker Scout');
   });
 });

@@ -489,6 +489,8 @@ export interface ReportContext {
   rootFromReport: string;
   /** checks running right now, with when each started (ms) */
   running?: Partial<Record<Check, number>>;
+  /** the checks the report covers, in the standard order (default all): the configured ones, and any named or running */
+  checks?: readonly Check[];
 }
 
 /** A link to the file and line when it exists in the working tree, else the location as code. */
@@ -523,7 +525,7 @@ export function renderReport(results: Partial<Record<Check, CheckResult>>, s: Su
     '| Check | Scanned | Result | Ran | Commit | Time | Tool report |',
     '|---|---|---|---|---|---|---|',
   );
-  for (const c of CHECKS) {
+  for (const c of ctx.checks ?? CHECKS) {
     const r = results[c];
     const open = s.open.filter((f) => f.check === c).length;
     const stale = r?.commit && ctx.commit && (r.commit !== ctx.commit || r.dirty !== ctx.dirty) ? ' ⚠️' : '';

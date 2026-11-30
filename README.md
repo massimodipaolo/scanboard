@@ -60,7 +60,8 @@ In `<dataDir>/security/` (default `.scanboard/security/`), three views of the sa
 - **`report.md`**, the same in Markdown: the VS Code preview, a terminal, or a pull request.
 - **`findings.json`**, for scripts and the skill.
 
-All three have:
+All three cover the checks in `checks`, plus any named on the command line or still running (a check taken out
+of `checks` leaves the report; its last result is kept). They have:
 
 - **Checks:** what each scanned, its result, when and on which commit it last ran, and how long it took. A ⚠️ marks a
   check that ran on another state of the code. While a check runs, its row shows "⏳ running since …" and the

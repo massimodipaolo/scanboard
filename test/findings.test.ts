@@ -436,6 +436,14 @@ describe('priority and report', () => {
     expect(md).toContain('Dev only, never shipped');
     expect(md).toContain('`scout-44444444`: matches no current finding');
     expect(md).toContain('— not run yet'); // scout, secrets
+    // only the checks the report covers (the configured ones, and any named or running)
+    const only = renderReport(
+      results,
+      { open: [], suppressed: [], unused: [], expired: [], invalid: [] },
+      { generatedAt: 0, rootFromReport: '../..', checks: ['codeql'] },
+    );
+    expect(only).toContain('| CodeQL |');
+    expect(only).not.toContain('Docker Scout');
   });
 
   it('a running check: noted at the top, and "running since" under its last run (or under nothing yet)', () => {

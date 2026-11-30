@@ -88,7 +88,7 @@ function checkResult(r: CheckResult | undefined, open: number): Raw {
 }
 
 function checksTable(results: Partial<Record<(typeof CHECKS)[number], CheckResult>>, s: SuppressionCheck, ctx: HtmlReportContext): Raw {
-  const rows = CHECKS.map((c) => {
+  const rows = (ctx.checks ?? CHECKS).map((c) => {
     const r = results[c];
     const open = s.open.filter((f) => f.check === c).length;
     const stale = !!(r?.commit && ctx.commit && (r.commit !== ctx.commit || r.dirty !== ctx.dirty));
