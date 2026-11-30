@@ -516,17 +516,26 @@ process.on('exit', () => {
 });
 process.on('SIGINT', () => process.exit(130));
 
-/** The default browser, through the platform's opener; a failure only means opening the file by hand. */
-function openInBrowser(file: string) {
+/**
+ * The default browser, through the platform's opener; a failure only means opening the file by hand. Waits for the
+ * opener to hand the file over (it exits at once), up to a few seconds: exiting first can kill it on the way, e.g.
+ * under tsx (`pnpm dev`), where the browser then never opens.
+ */
+function openInBrowser(file: string): Promise<void> {
   const [cmd, args] =
     process.platform === 'win32' ? ['explorer.exe', [file]] : process.platform === 'darwin' ? ['open', [file]] : ['xdg-open', [file]];
-  try {
-    spawn(cmd, args, { detached: true, stdio: 'ignore' })
-      .on('error', () => console.log(`Couldn't open the browser: open ${file} yourself.`))
-      .unref();
-  } catch {
-    console.log(`Couldn't open the browser: open ${file} yourself.`);
-  }
+  const failed = () => console.log(`Couldn't open the browser: open ${file} yourself.`);
+  return new Promise((done) => {
+    try {
+      const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+      const timer = setTimeout(() => (child.unref(), done()), 5000);
+      child.on('exit', () => (clearTimeout(timer), done()));
+      child.on('error', () => (clearTimeout(timer), failed(), done()));
+    } catch {
+      failed();
+      done();
+    }
+  });
 }
 
 // ---------- main
@@ -643,7 +652,7 @@ console.log(`          ${report.reportPath}   (Ctrl+Shift+V in VS Code for the p
 console.log(`Findings: ${report.jsonPath}`);
 if (ranNow.length) console.log(`Logs:     ${logsDir}\n`);
 log(`Done in ${fmt(elapsed())}`);
-if (opts.open) openInBrowser(report.htmlPath);
+if (opts.open) await openInBrowser(report.htmlPath);
 
 const failed = ranNow.some((r) => r.status === 'error') || buildFailed || blocked.length > 0;
 process.exit(failed ? 2 : s.open.length ? 1 : 0);
