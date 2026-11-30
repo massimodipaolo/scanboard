@@ -340,6 +340,44 @@ describe('converting each tool', () => {
     expect(scratch).toMatchObject({ severity: 'critical', rotate: false });
     expect(scratch.fix).toMatch(/never committed/);
   });
+
+  // finding IDs are a public API (suppressions and commits refer to them): pinned as 0.2.0 computes them
+  it('IDs stay as 0.2.0 computed them, for every tool', () => {
+    const ids = {
+      codeql: fromCodeql([codeqlFinding()]).map((f) => f.id),
+      audit: fromAudit(audit, new Set(['1101'])).map((f) => f.id),
+      scout: fromScout(scout, 'web:local').map((f) => f.id),
+      secrets: fromGitleaks(gitleaks).map((f) => f.id),
+      semgrep: fromSemgrep(semgrep).map((f) => f.id),
+    };
+    expect(ids).toMatchInlineSnapshot(`
+      {
+        "audit": [
+          "audit-0b3b1a11",
+          "audit-ea3e1361",
+          "audit-c4c2d3e6",
+        ],
+        "codeql": [
+          "codeql-8e7688a8",
+        ],
+        "scout": [
+          "scout-69d2405a",
+          "scout-e7bff3bd",
+        ],
+        "secrets": [
+          "secrets-bbdc9f4c",
+          "secrets-b47ee6fa",
+          "secrets-15d02378",
+        ],
+        "semgrep": [
+          "semgrep-78777036",
+          "semgrep-dad05060",
+          "semgrep-a87299d0",
+          "semgrep-1543a46b",
+        ],
+      }
+    `);
+  });
 });
 
 describe('suppressions', () => {
