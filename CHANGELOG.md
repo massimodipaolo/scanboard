@@ -15,6 +15,10 @@ Work in progress on the `multi-ecosystem` branch: Python and .NET projects (see 
 - **Python projects:** `audit` with uv and pip-audit (from `uv.lock`, `Pipfile.lock`, requirements files or a plain
   `pyproject.toml`, production and dev dependencies told apart), severity and score from OSV (advisory IDs only,
   cached for a week); CodeQL for Python; Semgrep's `p/python`.
+- **.NET projects:** `audit` with `dotnet restore` and `dotnet list package --vulnerable --include-transitive`
+  (NuGet's severity; the fixed version from OSV), one finding per advisory and package across projects, a dev
+  dependency only when test projects alone use it; test projects' folders count as tests; CodeQL for C#, without a
+  build; Semgrep's `p/csharp`. The .NET CLI's telemetry is turned off for these runs unless set otherwise.
 - `scanboard tool codeql --language <l>`.
 - `scanboard init` in a repository where scanboard isn't installed: the VS Code entries run
   `npx -y @massimo.dipaolo/scanboard@<version>`, and the `$schema` links point to that version on unpkg.

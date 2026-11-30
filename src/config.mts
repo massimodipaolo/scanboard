@@ -10,6 +10,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve } from 'node:path';
+import { isTestProject } from './dotnet.mjs';
 
 export const CONFIG_FILE = 'scanboard.config.json';
 export const SUPPRESSIONS_FILE = 'scanboard.suppressions.json';
@@ -276,14 +277,36 @@ export function repositoryFiles(root: string): string[] {
 export const projectDir = (p: ProjectSpec) =>
   p.type === 'dotnet' && /\.(slnx?|(cs|fs|vb)proj)$/.test(p.path) ? (posix.dirname(p.path) === '.' ? '.' : posix.dirname(p.path)) : p.path;
 
+/** The folders of the .NET test projects under the dotnet projects (isTestProject on each project file's text). */
+export function dotnetTestDirs(root: string, files: string[], projects: ProjectSpec[]): string[] {
+  const dirs = projects.filter((p) => p.type === 'dotnet').map(projectDir);
+  const found = new Set<string>();
+  for (const raw of files) {
+    const f = normalizePath(raw);
+    if (!DOTNET_PROJECT.test(f) || !dirs.some((d) => covers(d, f))) continue;
+    let text = '';
+    try {
+      text = readFileSync(join(root, f), 'utf8');
+    } catch {
+      continue;
+    }
+    if (isTestProject(text)) found.add(posix.dirname(f) === '.' ? '.' : posix.dirname(f));
+  }
+  return [...found].sort();
+}
+
 const NODE_APP = DEFAULTS.areas.app;
 
 /**
  * The defaults that depend on the projects: areas, the paths CodeQL skips, the Semgrep rulesets. For a node project at
  * the root (and for no project at all) they are 0.2.0's DEFAULTS, unchanged. `./` in areas.app means "everything not
- * matched otherwise" (a python or dotnet project at the root, whose code has no fixed folder).
+ * matched otherwise" (a python or dotnet project at the root, whose code has no fixed folder). `dotnetTestDirs`: the
+ * folders of the .NET test projects (dotnetTestDirs reads them), which count as tests.
  */
-export function defaultsFor(projects: ProjectSpec[]): { areas: ScanboardConfig['areas']; pathsIgnore: string[]; semgrepConfigs: string[] } {
+export function defaultsFor(
+  projects: ProjectSpec[],
+  dotnetTestDirs: string[] = [],
+): { areas: ScanboardConfig['areas']; pathsIgnore: string[]; semgrepConfigs: string[] } {
   if (!projects.length)
     return {
       areas: structuredClone(DEFAULTS.areas),
@@ -309,6 +332,7 @@ export function defaultsFor(projects: ProjectSpec[]): { areas: ScanboardConfig['
       semgrep.push('p/python');
     } else {
       areas.app.push(dir === '.' ? './' : `${dir}/`);
+      areas.tests.push(...dotnetTestDirs.filter((d) => covers(dir, d)).map((d) => (d === '.' ? './' : `${d}/`)));
       pathsIgnore.push(under('**/bin'), under('**/obj'));
       semgrep.push('p/csharp');
     }
@@ -383,10 +407,14 @@ export function loadProject(root = findRoot()): Project {
     }
   }
   const config = parseConfig(raw);
-  const projects = config.projects ?? detectProjects(repositoryFiles(root));
+  // the files git sees: listed only when needed (detection, or finding the .NET test projects)
+  let files: string[] | undefined;
+  const allFiles = () => (files ??= repositoryFiles(root));
+  const projects = config.projects ?? detectProjects(allFiles());
   // the defaults that depend on the projects, for each of these settings the file doesn't set
   const set = raw as { areas?: Partial<Record<keyof ScanboardConfig['areas'], unknown>>; semgrep?: Json; codeql?: Json };
-  const computed = defaultsFor(projects);
+  const testDirs = projects.some((p) => p.type === 'dotnet') ? dotnetTestDirs(root, allFiles(), projects) : [];
+  const computed = defaultsFor(projects, testDirs);
   for (const k of ['app', 'scripts', 'tests'] as const) if (set.areas?.[k] === undefined) config.areas[k] = computed.areas[k];
   if (set.codeql?.pathsIgnore === undefined) config.codeql.pathsIgnore = computed.pathsIgnore;
   if (set.semgrep?.configs === undefined) config.semgrep.configs = computed.semgrepConfigs;

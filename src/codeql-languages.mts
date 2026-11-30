@@ -52,8 +52,8 @@ export const CODEQL_LANGUAGES: Record<CodeqlLanguage, Language> = {
 export const CODEQL_LANGUAGE_NAMES = Object.keys(CODEQL_LANGUAGES) as CodeqlLanguage[];
 
 /**
- * The languages to analyze for these projects. node: JavaScript/TypeScript; python: Python. No project detected:
- * JavaScript, as 0.2.0 always did. C# is added with its audit adapter.
+ * The languages to analyze for these projects. node: JavaScript/TypeScript; python: Python; dotnet: C# (without a
+ * build). No project detected: JavaScript, as 0.2.0 always did.
  */
 export function codeqlLanguages(projects: ProjectSpec[]): CodeqlLanguage[] {
   if (!projects.length) return ['javascript'];
@@ -61,6 +61,7 @@ export function codeqlLanguages(projects: ProjectSpec[]): CodeqlLanguage[] {
   for (const p of projects) {
     if (p.type === 'node') found.add('javascript');
     if (p.type === 'python') found.add('python');
+    if (p.type === 'dotnet') found.add('csharp');
   }
   return CODEQL_LANGUAGE_NAMES.filter((l) => found.has(l));
 }

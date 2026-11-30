@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fromPipAudit } from '../src/findings.mjs';
-import { compareVersions, cvss3BaseScore, lookupOsv, osvFixed, osvSeverity, parseOsv, type OsvInfo } from '../src/osv.mjs';
+import { compareVersions, cvss3BaseScore, lookupOsv, lowestAbove, osvFixed, osvSeverity, parseOsv, type OsvInfo } from '../src/osv.mjs';
 import {
   isDevRequirements,
   normalizeName,
@@ -102,6 +102,15 @@ describe('OSV', () => {
     expect(osvFixed(record('GHSA-cmhx-cq75-c4mj'), 'NuGet', 'System.Text.RegularExpressions')).toBe('4.3.1');
     expect(osvFixed(record('GHSA-cmhx-cq75-c4mj'), 'NuGet', 'Other')).toBeUndefined();
     expect(['4.10.0', '4.9.1', '4.9.10', '10.0'].sort(compareVersions)).toEqual(['4.9.1', '4.9.10', '4.10.0', '10.0']);
+    // one fix per release line: the one above what's installed, never an older line's
+    const lines = {
+      ...record('GHSA-cmhx-cq75-c4mj'),
+      fixed: [{ ecosystem: 'NuGet', name: 'SqlClient', versions: ['2.1.7', '3.1.5', '5.1.3', '4.0.5'] }],
+    };
+    expect(osvFixed(lines, 'NuGet', 'SqlClient', '5.1.0')).toBe('5.1.3');
+    expect(osvFixed(lines, 'NuGet', 'SqlClient', '3.0.0')).toBe('3.1.5');
+    expect(osvFixed(lines, 'NuGet', 'SqlClient', '5.2.0')).toBeUndefined(); // above every listed fix
+    expect(lowestAbove(['2.1.7', '5.1.3'], undefined)).toBe('2.1.7');
   });
 
   it('lookups: cached for a week, unknown IDs cached as null, failures not cached', async () => {

@@ -1,6 +1,6 @@
 # Plan: Python and .NET projects
 
-Status: phases 0, 1 and 2 done, phase 3 next · target release 0.3.0 · written 2026-11-30
+Status: phases 0 to 3 done, phase 4 (docs, skill, release) next · target release 0.3.0 · written 2026-11-30
 
 ## Goal
 
@@ -298,6 +298,27 @@ Recorded in `test/samples/` (absolute paths and the user name replaced): `pip-au
   ones; CodeQL finds the three planted problems (`py/sql-injection`, `py/path-injection`,
   `py/request-without-cert-validation`), Semgrep the SQL and TLS lines. `test/samples/codeql-python.sarif` re-recorded
   from this run. 52 tests.
+
+### Phase 3 results (2026-11-30)
+
+- `dotnet.mts`: the `dotnet list package --vulnerable` JSON merged per advisory and package across projects and
+  frameworks (direct if any project references it), test projects by `IsTestProject` or a `Microsoft.NET.Test.Sdk`
+  reference. `fromDotnetAudit` in `findings.mts`: NuGet's severity, OSV's fixed version and title, a dev dependency
+  only when test projects alone use the package, fix advice for direct and transitive references.
+- The adapter (`auditDotnet` in `run.mts`): `dotnet restore`, then the list; telemetry off unless the user set it.
+  `dotnetTestDirs` in `config.mts` reads the project files so that test projects' folders count as tests.
+- CodeQL for dotnet projects (C#, `--build-mode=none`); `doctor` checks the .NET SDK (8 or later).
+- **Found end to end, fixed:** OSV advisories have one range per release line, so the lowest fixed version can be
+  older than the installed one (Microsoft.Data.SqlClient 5.1.0 showed "fixed in 2.1.7"). Fixed versions are now the
+  lowest above the installed version (5.1.3), for NuGet and for PyPI (pip-audit's `fix_versions` too); a regression
+  test covers it.
+- **CodeQL and minimal APIs:** it doesn't follow minimal API parameters in `Program.cs`'s top-level statements (same
+  code, no finding on net8.0 or net10.0); in a class, it does. The sample keeps its endpoints in `ShopEndpoints`.
+  Worth a line in the README for .NET users.
+- `test/fixtures/dotnet-sln` (net8.0, so any SDK from 8 restores it): a web API with Microsoft.Data.SqlClient 5.1.0
+  and Newtonsoft.Json 12.0.1, a test project with System.Text.Json 8.0.0 only. **End to end** from `dist/`:
+  10 audit findings, all with a fixed version above the installed one, System.Text.Json the only dev dependency;
+  CodeQL `cs/sql-injection` and `cs/path-injection`; Semgrep the SQL line. 59 tests.
 
 ## Tests
 

@@ -72,6 +72,7 @@ import {
   fromCodeql,
   fromGitleaks,
   fromScout,
+  fromDotnetAudit,
   fromPipAudit,
   fromSemgrep,
   renderReport,
@@ -84,6 +85,7 @@ import {
   type Suppression,
   type SuppressionCheck,
 } from './findings.mjs';
+import { dotnetVulnerabilities, isTestProject, type DotnetListReport } from './dotnet.mjs';
 import { lookupOsv } from './osv.mjs';
 import {
   isDevRequirements,
@@ -281,16 +283,61 @@ const runAudit: Runner = async (logFile) => {
     project.projects.map((p): Promise<AuditPart> => {
       if (p.type === 'node') return auditNode(p, logFile, many);
       if (p.type === 'python') return auditPython(p, logFile);
-      return Promise.resolve({
-        project: `${p.type} ${p.path}`,
-        target: p.path,
-        findings: [],
-        problem: `${p.type} ${p.path}: not audited yet`,
-      });
+      return auditDotnet(p, logFile);
     }),
   );
   return mergeAudit(parts);
 };
+
+/**
+ * A dotnet solution or project: `dotnet restore`, then `dotnet list package --vulnerable --include-transitive`, which
+ * gives each vulnerable package (direct or transitive) with NuGet's severity and the advisory; OSV adds the fixed
+ * version NuGet's report leaves out. Restore evaluates the repository's MSBuild files and may need private feeds'
+ * credentials: a failure is this project's problem, with the tail of its output.
+ */
+async function auditDotnet(p: ProjectSpec, logFile: WriteStream): Promise<AuditPart> {
+  const label = `dotnet ${p.path}`;
+  const target = `NuGet packages of ${p.path}`;
+  const failed = (problem: string): AuditPart => ({ project: label, target, findings: [], problem: `${label}: ${problem}` });
+  const path = join(root, p.path);
+  if (!existsSync(path)) return failed('not found');
+  // no telemetry, no first-run banner, unless the user chose otherwise
+  process.env.DOTNET_CLI_TELEMETRY_OPTOUT ??= '1';
+  process.env.DOTNET_NOLOGO ??= '1';
+  const restore = await run('dotnet', ['restore', path], { logFile });
+  if (restore.status === null) return failed('the .NET SDK (dotnet) not found: https://dotnet.microsoft.com/download');
+  if (restore.status !== 0) return failed(`dotnet restore failed (exit ${restore.status}): ${tail(restore.out || restore.err)}`);
+  const list = await run('dotnet', ['list', path, 'package', '--vulnerable', '--include-transitive', '--format', 'json'], { logFile });
+  let report: DotnetListReport;
+  try {
+    report = JSON.parse(list.out) as DotnetListReport;
+  } catch {
+    return failed(`dotnet list package gave no report (exit ${list.status}): ${tail(list.err || list.out)}`);
+  }
+  const reportFile = join(out, `dotnet-${slugOf(p.path)}.json`);
+  writeFileSync(reportFile, JSON.stringify(report, null, 2));
+  const vulns = dotnetVulnerabilities(report);
+  const tests = new Map<string, boolean>();
+  const isTest = (file: string) => {
+    if (!tests.has(file)) {
+      let text = '';
+      try {
+        text = readFileSync(file, 'utf8');
+      } catch {
+        // unreadable: counted as an app project, the safer side
+      }
+      tests.set(file, isTestProject(text));
+    }
+    return tests.get(file)!;
+  };
+  const osv = await lookupOsv(
+    vulns.map((v) => v.advisory),
+    join(out, 'osv-cache.json'),
+  );
+  const findings = fromDotnetAudit(vulns, isTest, rel, osv, label);
+  const sdk = await run('dotnet', ['--version']);
+  return { project: label, target, tool: sdk.status === 0 ? `.NET SDK ${sdk.out}` : undefined, report: rel(reportFile), findings };
+}
 
 /** A name for a project's files in the data folder: "root" for the root, else its path with dashes. */
 const slugOf = (dir: string) => (dir === '.' ? 'root' : dir.replace(/[^\w.-]+/g, '-'));

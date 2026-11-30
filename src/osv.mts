@@ -65,12 +65,21 @@ export function osvSeverity(info: OsvInfo | undefined): { severity?: Severity; s
 
 const scoreBucket = (s: number): Severity => (s >= 9 ? 'critical' : s >= 7 ? 'high' : s >= 4 ? 'medium' : s > 0 ? 'low' : 'note');
 
-/** The lowest fixed version of a package in a record (ecosystem and name compared as OSV does: case-insensitively). */
-export function osvFixed(info: OsvInfo | undefined, ecosystem: string, name: string): string | undefined {
+/**
+ * The version that fixes a package in a record (ecosystem and name compared as OSV does: case-insensitively): the
+ * lowest fixed version above the installed one. An advisory often has one range per release line (2.1.x, 5.1.x…),
+ * so the lowest of all can be older than what's installed.
+ */
+export function osvFixed(info: OsvInfo | undefined, ecosystem: string, name: string, installed?: string): string | undefined {
   const versions = (info?.fixed ?? [])
     .filter((f) => f.ecosystem.toLowerCase() === ecosystem.toLowerCase() && f.name.toLowerCase() === name.toLowerCase())
     .flatMap((f) => f.versions);
-  return versions.sort(compareVersions)[0];
+  return lowestAbove(versions, installed);
+}
+
+/** The lowest of these versions above `installed` (all of them when it's unknown). */
+export function lowestAbove(versions: string[], installed?: string): string | undefined {
+  return versions.filter((v) => !installed || compareVersions(v, installed) > 0).sort(compareVersions)[0];
 }
 
 /** Dotted versions compared part by part, numerically where both parts are numbers ("4.10.0" after "4.9.1"). */

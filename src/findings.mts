@@ -9,7 +9,8 @@
 import { createHash } from 'node:crypto';
 import type { Finding as CodeqlFinding } from './codeql-report.mjs';
 import { ALL_CHECKS, DEFAULTS, type ScanboardConfig } from './config.mjs';
-import { compareVersions, osvFixed, osvSeverity, type OsvInfo } from './osv.mjs';
+import { compareVersions, lowestAbove, osvFixed, osvSeverity, type OsvInfo } from './osv.mjs';
+import type { DotnetVulnerability } from './dotnet.mjs';
 import { normalizeName, type PipAuditReport } from './python.mjs';
 
 export const CHECKS = ALL_CHECKS;
@@ -352,8 +353,9 @@ export function fromPipAudit(
       const rule = ghsa ?? v.id;
       const records = [ghsa && osv.get(ghsa), osv.get(v.id)].filter((r): r is OsvInfo => !!r);
       const rated = records.map(osvSeverity).find((s) => s.severity) ?? {};
+      // the lowest fix above the pinned version (an advisory can list one per release line)
       const fixedIn =
-        [...(v.fix_versions ?? [])].sort(compareVersions)[0] ?? records.map((r) => osvFixed(r, 'PyPI', dep.name)).find(Boolean);
+        lowestAbove(v.fix_versions ?? [], dep.version) ?? records.map((r) => osvFixed(r, 'PyPI', dep.name, dep.version)).find(Boolean);
       const id = idOf('audit', `${rule}\0pypi\0${normalizeName(dep.name)}`);
       if (byId.has(id)) continue; // the same advisory under two IDs
       const cves = [v.id, ...(v.aliases ?? [])].filter((x) => x.startsWith('CVE-'));
@@ -389,6 +391,65 @@ export function fromPipAudit(
     }
   }
   return [...byId.values()];
+}
+
+// ---------- dotnet list package --vulnerable, with OSV for the fixed versions
+
+const NUGET_SEVERITY: Record<string, Severity> = { low: 'low', moderate: 'medium', medium: 'medium', high: 'high', critical: 'critical' };
+
+/**
+ * Findings from `dotnet list package --vulnerable` (dotnetVulnerabilities). One per advisory and package, whatever the
+ * version (as npm's): the ID is the GHSA, the ecosystem and the package name (NuGet's are case-insensitive). A
+ * `dev-dependency` only when test projects alone use it: a test project inherits the packages of the projects it
+ * references. NuGet gives no fixed version: OSV's, when it has one. `isTest` and `relative` take a project file path
+ * as the report gives it.
+ */
+export function fromDotnetAudit(
+  vulns: DotnetVulnerability[],
+  isTest: (projectFile: string) => boolean,
+  relative: (projectFile: string) => string,
+  osv: Map<string, OsvInfo | null>,
+  project: string,
+): SecurityFinding[] {
+  const byId = new Map<string, DotnetVulnerability[]>();
+  for (const v of vulns) {
+    const id = idOf('audit', `${v.advisory}\0nuget\0${v.package.toLowerCase()}`);
+    byId.set(id, [...(byId.get(id) ?? []), v]);
+  }
+  return [...byId.entries()].map(([id, all]) => {
+    const first = all[0];
+    const versions = [...new Set(all.map((x) => x.version))];
+    const projects = [...new Set(all.flatMap((x) => x.projects))];
+    const frameworks = [...new Set(all.flatMap((x) => x.frameworks))];
+    const direct = all.some((x) => x.direct);
+    const info = osv.get(first.advisory) ?? undefined;
+    // above the highest version any project resolved: one release that fixes them all
+    const fixedIn = osvFixed(info, 'NuGet', first.package, [...versions].sort(compareVersions).at(-1));
+    const name = first.package;
+    return {
+      id,
+      check: 'audit',
+      severity: NUGET_SEVERITY[first.severity.toLowerCase()] ?? 'medium',
+      score: osvSeverity(info).score,
+      area: projects.every(isTest) ? 'dev-dependency' : 'prod-dependency',
+      rule: first.advisory,
+      title: info?.summary ?? `${first.advisory} in ${name} ${versions.join(', ')}`,
+      location: `${name}@${versions.join(', ')}`,
+      package: { name, version: versions.join(', '), ecosystem: 'nuget', fixedIn },
+      fixable: !!fixedIn,
+      fix: !fixedIn
+        ? `No fixed version known${info === undefined ? ' (OSV unreachable)' : ''}: read the advisory; check whether the vulnerable code is reachable here, or replace ${name}.`
+        : direct
+          ? `Update the PackageReference to ${name} ${fixedIn} or later (its PackageVersion, with Central Package Management), then build and run the tests.`
+          : `Upgrade the package that pulls in ${name} to a release with ${fixedIn} or later; if there's none yet, add a direct PackageReference to ${name} ${fixedIn}. Then build and run the tests.`,
+      url: first.advisoryUrl,
+      details: [
+        `${direct ? 'direct' : 'transitive'} dependency of ${projects.map(relative).join(', ')}`,
+        frameworks.join(', '),
+        project,
+      ].join(' · '),
+    } satisfies SecurityFinding;
+  });
 }
 
 // ---------- audit: one part per project, merged into the one check

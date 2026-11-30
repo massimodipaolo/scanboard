@@ -93,6 +93,15 @@ if (project?.projects.some((p) => p.type === 'python') && uses('audit')) {
   }
 }
 
+// the .NET SDK restores and lists the dotnet projects' packages (CodeQL's C# extraction uses it too)
+if (project?.projects.some((p) => p.type === 'dotnet') && (uses('audit') || uses('codeql'))) {
+  const sdk = run('dotnet', ['--version']);
+  const major = Number(sdk.out.split('.')[0]);
+  if (!sdk.ok) add('warn', 'dotnet', "not found: the dotnet projects aren't audited until then (https://dotnet.microsoft.com/download)");
+  else if (major < 8) add('warn', 'dotnet', `SDK ${sdk.out}: scanboard needs 8 or later (dotnet list package --format json)`);
+  else add('ok', 'dotnet', `SDK ${sdk.out}`);
+}
+
 // the image: Scout reads it, and the secret scan too when the project builds one
 const dockerfile = project && (project.config.image.dockerfile ?? join(project.config.image.context, 'Dockerfile')).replace(/\\/g, '/');
 const hasDockerfile = !!dockerfile && existsSync(join(root, dockerfile));
