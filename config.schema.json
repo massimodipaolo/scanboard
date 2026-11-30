@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "scanboard.config.json",
-  "description": "scanboard settings. Every one is optional: the defaults suit a Next.js + pnpm + Docker project.",
+  "description": "scanboard settings. Every one is optional: the defaults follow the projects in the repository (node, python, dotnet).",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -10,6 +10,24 @@
       "description": "Git-ignored folder for every scanner's output (<dataDir>/security, /codeql, /gitleaks, /semgrep).",
       "type": "string",
       "default": ".scanboard"
+    },
+    "projects": {
+      "description": "The projects in the repository. Not set: detected at each run from the files git sees (scanboard init writes what it detects). They decide the defaults of areas, codeql.pathsIgnore and semgrep.configs.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "path"],
+        "properties": {
+          "type": { "enum": ["node", "python", "dotnet"] },
+          "path": {
+            "description": "Relative to the repository root, \".\" for the root: a folder (node, python), or a solution or project file (dotnet).",
+            "type": "string",
+            "minLength": 1,
+            "not": { "pattern": "^([\\\\/]|[a-zA-Z]:)|(^|[\\\\/])\\.\\.([\\\\/]|$)" }
+          }
+        }
+      }
     },
     "checks": {
       "description": "The checks `scanboard` runs when none is named.",

@@ -1,6 +1,6 @@
 # Plan: Python and .NET projects
 
-Status: phase 0 done, ready for phase 1 · target release 0.3.0 · written 2026-11-30
+Status: phases 0 and 1 done, phase 2 next · target release 0.3.0 · written 2026-11-30
 
 ## Goal
 
@@ -258,6 +258,23 @@ Recorded in `test/samples/` (absolute paths and the user name replaced): `pip-au
 `uv-export-all.txt`, `uv-export-prod.txt`, `Pipfile.lock.sample`, `dotnet-list-vulnerable.json`, three OSV records
 (`osv-GHSA-jjg7-2v4v-x38h.json`, `osv-PYSEC-2024-60.json`, `osv-GHSA-cmhx-cq75-c4mj.json`), `codeql-python.sarif`,
 `codeql-csharp.sarif`.
+
+### Phase 1 results (2026-11-30)
+
+- `config.mts`: `projects` (parsed, schema), `detectProjects` (pure, over `git ls-files`), `defaultsFor`, `findRoot`
+  (config, then git top level, then markers), applied in `loadProject` for each setting the file doesn't set.
+- `audit`: `mergeAudit` (pure) over one part per project; the pnpm adapter runs in the project's folder; python and
+  dotnet projects are parts with the problem "not audited yet" until phases 2 and 3.
+- CodeQL: `codeql-languages.mts` (the language table, `codeqlLanguages`), one folder per language, the 0.2.0 layout
+  removed on the first run, `--language`, per-language fingerprints; `codeqlHelp` per language.
+- `init` writes `projects`, and outside a project with scanboard installed uses `npx` and unpkg `$schema` URLs
+  (served: checked on 0.1.0 and 0.2.0); `doctor` lists the projects and warns on drift; pnpm and CodeQL are needed
+  only when a project calls for them. Partial results (a reason with a `clean` or `findings` status) show in both
+  reports.
+- **Compatibility checked:** the ID snapshot (all five converters) unchanged; this repository scanned before and after
+  gives the same findings (`scout-69d2405a`); the report rows read as in 0.2.0; the second CodeQL run reuses the
+  database. 40 tests.
+- This repository's config pins `projects` to `node .`.
 
 ## Tests
 

@@ -81,10 +81,12 @@ function checkResult(r: CheckResult | undefined, open: number): Raw {
   if (!r) return html`<span class="muted">not run yet</span>`;
   if (r.status === 'skipped') return html`<span class="status skipped">skipped</span> <span class="muted">${r.reason}</span>`;
   if (r.status === 'error') return html`<span class="status error">failed</span> <span class="muted">${r.reason}</span>`;
-  if (!r.findings.length) return html`<span class="status clean">clean</span>`;
+  // a partial result: what couldn't be checked (one project of several)
+  const partial = r.reason ? html`<div class="partial">${r.reason}</div>` : '';
+  if (!r.findings.length) return html`<span class="status clean">clean</span>${partial}`;
   const suppressed = r.findings.length - open;
   return html`<span class="status findings">${open} open</span
-    >${suppressed > 0 ? html` <span class="muted">(${suppressed} suppressed)</span>` : ''}`;
+    >${suppressed > 0 ? html` <span class="muted">(${suppressed} suppressed)</span>` : ''}${partial}`;
 }
 
 function checksTable(results: Partial<Record<(typeof CHECKS)[number], CheckResult>>, s: SuppressionCheck, ctx: HtmlReportContext): Raw {
@@ -354,6 +356,7 @@ thead th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 .status { font-weight: 600; } .status.clean { color: var(--ok); } .status.findings { color: var(--critical); }
 .status.error { color: var(--critical); } .status.skipped { color: var(--muted); }
 .running { color: var(--medium); font-size: 0.85em; }
+.partial { color: var(--medium); font-size: 0.85em; margin-top: 2px; }
 .stale { font-size: 0.78em; padding: 1px 6px; border-radius: 4px; background: var(--warn-bg); color: var(--medium); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; color: var(--muted); font: inherit; cursor: pointer; }

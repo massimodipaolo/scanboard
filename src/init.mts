@@ -1,10 +1,14 @@
 /**
- * `scanboard init [--skill] [--plugin]`: sets up the project in the current folder. Only ever adds: an existing file
+ * `scanboard init [--skill] [--plugin]`: sets up the repository scanboard is run in. Only ever adds: an existing file
  * is extended or left alone, never overwritten (except the skill copy, which scanboard owns).
  *
- *   scanboard.config.json        settings, with the data folder (git-ignored: added to .gitignore)
+ *   scanboard.config.json        settings: the data folder (git-ignored: added to .gitignore), the projects detected
  *   scanboard.suppressions.json  accepted findings, with their reasons
- *   package.json                 "security": "scanboard"
+ *   package.json                 "security": "scanboard", when scanboard is installed in the project
+ *
+ * Installed in the project (a dev dependency), scanboard runs as `pnpm security` and its schemas are read from
+ * node_modules; otherwise (a repository without Node, or run through npx) the VS Code entries use
+ * `npx -y @massimo.dipaolo/scanboard@<this version>` and the schemas a URL pinned to this version.
  *   .env.example                 the optional SEMGREP_APP_TOKEN
  *   .vscode/launch.json          Run and Debug entries: created if missing, else printed to paste (it holds comments)
  *   --skill                      copies the scanboard-fix skill to .claude/skills/
@@ -14,7 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { CONFIG_FILE, DEFAULTS, findRoot, loadProject, SUPPRESSIONS_FILE } from './config.mjs';
+import { CONFIG_FILE, DEFAULTS, detectProjects, findRoot, loadProject, repositoryFiles, SUPPRESSIONS_FILE } from './config.mjs';
 
 const USAGE = `Usage: scanboard init [--skill | --plugin] [--data-dir <folder>]
 
@@ -55,19 +59,32 @@ const read = (f: string) => (existsSync(join(root, f)) ? readFileSync(join(root,
 const indentOf = (text: string) => /^\{\r?\n([ \t]+)"/.exec(text)?.[1] ?? '  ';
 const eol = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
 
+const version = (JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as { version: string }).version;
+/** scanboard installed in this project (a dev dependency): run as `pnpm security`, schemas from node_modules */
+const installedHere = existsSync(join(root, 'node_modules', '@massimo.dipaolo', 'scanboard', 'package.json'));
+const schemaUrl = (file: string) =>
+  installedHere ? `./node_modules/@massimo.dipaolo/scanboard/${file}` : `https://unpkg.com/@massimo.dipaolo/scanboard@${version}/${file}`;
+const hasPackageJson = existsSync(join(root, 'package.json'));
+/** how scanboard runs here, for the VS Code entries and the next steps */
+const runCommand = installedHere && hasPackageJson ? 'pnpm security' : `npx -y @massimo.dipaolo/scanboard@${version}`;
+
 // ---------- scanboard.config.json
 if (!read(CONFIG_FILE)) {
   const dataDir = opts['data-dir'] ?? DEFAULTS.dataDir;
+  // written once, so runs are predictable and the list can be edited; doctor warns when the repository changes
+  const projects = detectProjects(repositoryFiles(root));
   // no Dockerfile: no image for Scout to scan, so it starts out of "checks" (added back once the project has one)
   const noImage = !existsSync(join(root, 'Dockerfile'));
   const config = {
-    $schema: './node_modules/@massimo.dipaolo/scanboard/config.schema.json',
+    $schema: schemaUrl('config.schema.json'),
     dataDir,
+    ...(projects.length ? { projects } : {}),
     ...(noImage ? { checks: DEFAULTS.checks.filter((c) => c !== 'scout') } : {}),
   };
   writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(config, null, 2)}\n`);
+  const found = projects.length ? `projects ${projects.map((p) => `${p.type} ${p.path}`).join(', ')}` : 'no project detected';
   done.push(
-    `${CONFIG_FILE}: created (dataDir ${dataDir}${noImage ? '; no Dockerfile, so scout is left out of "checks": add it when there is one' : ''}; every other setting has a default, see the README)`,
+    `${CONFIG_FILE}: created (dataDir ${dataDir}; ${found}${noImage ? '; no Dockerfile, so scout is left out of "checks": add it when there is one' : ''}; every other setting has a default, see the README)`,
   );
 }
 let project;
@@ -95,14 +112,16 @@ if (!ignored) {
 if (!read(SUPPRESSIONS_FILE)) {
   writeFileSync(
     join(root, SUPPRESSIONS_FILE),
-    `${JSON.stringify({ $schema: './node_modules/@massimo.dipaolo/scanboard/suppressions.schema.json', suppressions: [] }, null, 2)}\n`,
+    `${JSON.stringify({ $schema: schemaUrl('suppressions.schema.json'), suppressions: [] }, null, 2)}\n`,
   );
   done.push(`${SUPPRESSIONS_FILE}: created (an accepted finding goes here, with its reason)`);
 }
 
-// ---------- package.json script
+// ---------- package.json script: only when the script can find scanboard (installed in the project)
 const pkgText = read('package.json');
-if (pkgText) {
+if (pkgText && !installedHere)
+  todo.push('To run scanboard as pnpm security: pnpm add -D @massimo.dipaolo/scanboard, then scanboard init again (adds the script)');
+if (pkgText && installedHere) {
   const pkg = JSON.parse(pkgText) as { scripts?: Record<string, string> };
   if (!pkg.scripts?.security) {
     pkg.scripts = { ...pkg.scripts, security: 'scanboard' };
@@ -142,15 +161,15 @@ const entry = (name: string, command: string, order: number, comment: string) =>
 const entries = [
   entry(
     'security:all',
-    'pnpm security --build',
+    `${runCommand} --build`,
     1,
     'every check in parallel, after rebuilding the image: one report of every open finding',
   ),
-  entry('security:audit', 'pnpm security audit', 2, 'known vulnerabilities in the dependencies (pnpm-lock.yaml)'),
-  entry('security:scout', 'pnpm security scout', 3, 'Docker Scout: CVEs in the image as built (security:all rebuilds it)'),
-  entry('security:secrets', 'pnpm security secrets', 4, 'gitleaks: git history, working tree and image, including own .env values'),
-  entry('security:semgrep', 'pnpm security semgrep', 5, 'Semgrep registry rulesets on the sources, in Docker'),
-  entry('security:codeql', 'pnpm security codeql', 6, 'CodeQL security-extended queries on the sources'),
+  entry('security:audit', `${runCommand} audit`, 2, "known vulnerabilities in each project's dependencies"),
+  entry('security:scout', `${runCommand} scout`, 3, 'Docker Scout: CVEs in the image as built (security:all rebuilds it)'),
+  entry('security:secrets', `${runCommand} secrets`, 4, 'gitleaks: git history, working tree and image, including own .env values'),
+  entry('security:semgrep', `${runCommand} semgrep`, 5, 'Semgrep registry rulesets on the sources, in Docker'),
+  entry('security:codeql', `${runCommand} codeql`, 6, 'CodeQL security-extended queries on the sources'),
 ].join(',\n');
 const launch = read('.vscode/launch.json');
 if (launch === undefined) {
@@ -160,7 +179,7 @@ if (launch === undefined) {
     `{\n  // scanboard: every entry updates the one report (${dataDir}/security/report.md)\n  "version": "0.2.0",\n  "configurations": [\n${entries}\n  ]\n}\n`,
   );
   done.push('.vscode/launch.json: created with the security entries');
-} else if (!launch.includes('pnpm security')) {
+} else if (!launch.includes('pnpm security') && !launch.includes('@massimo.dipaolo/scanboard')) {
   todo.push(`.vscode/launch.json exists (and may hold comments): add these to "configurations" yourself:\n\n${entries}\n`);
 }
 
@@ -195,4 +214,5 @@ if (opts.skill) {
 
 console.log(done.length ? `Done:\n${done.map((d) => `  ✔ ${d}`).join('\n')}` : 'Nothing to add: the project is set up.');
 if (todo.length) console.log(`\nTo do:\n${todo.map((t) => `  • ${t}`).join('\n')}`);
-console.log('\nNext: scanboard doctor (checks the tools on this machine), then pnpm security.');
+const doctorCommand = runCommand === 'pnpm security' ? 'pnpm exec scanboard doctor' : `${runCommand} doctor`;
+console.log(`\nNext: ${doctorCommand} (checks the tools on this machine), then ${runCommand}.`);

@@ -3,7 +3,8 @@
  * unknown key reported (a typo must not silently fall back to a default), env files and image names derived safely.
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULTS, defaultImageName, envFilesOf, parseConfig } from '../src/config.mjs';
+import { codeqlLanguages } from '../src/codeql-languages.mjs';
+import { DEFAULTS, defaultImageName, defaultsFor, detectProjects, envFilesOf, normalizePath, parseConfig } from '../src/config.mjs';
 
 describe('scanboard.config.json', () => {
   it('nothing set: the defaults', () => {
@@ -79,5 +80,111 @@ describe('scanboard.config.json', () => {
     expect(defaultImageName('C:\\work\\My Shop_2026')).toBe('my-shop_2026:local');
     expect(defaultImageName('/home/me/ollama-bench')).toBe('ollama-bench:local');
     expect(defaultImageName('/x/.hidden')).toBe('hidden:local');
+  });
+});
+
+describe('projects', () => {
+  it('"projects" in the file: each checked, paths normalized; absolute or outside paths refused', () => {
+    expect(
+      parseConfig({
+        projects: [
+          { type: 'node', path: './web/' },
+          { type: 'dotnet', path: 'api\\Api.slnx' },
+        ],
+      }).projects,
+    ).toEqual([
+      { type: 'node', path: 'web' },
+      { type: 'dotnet', path: 'api/Api.slnx' },
+    ]);
+    expect(parseConfig({ projects: [{ type: 'python', path: '.' }] }).projects).toEqual([{ type: 'python', path: '.' }]);
+    for (const bad of [
+      [{ type: 'ruby', path: '.' }],
+      [{ type: 'node', path: '../other' }],
+      [{ type: 'node', path: '/abs' }],
+      [{ type: 'node', path: 'C:\\abs' }],
+      [{ type: 'node', path: '' }],
+      [{ type: 'node', path: '.', name: 'x' }],
+      { type: 'node', path: '.' },
+    ])
+      expect(() => parseConfig({ projects: bad })).toThrow(/"projects" must be a list/);
+    expect(parseConfig({}).projects).toBeUndefined(); // detected at each run
+  });
+
+  it('paths normalized: forward slashes, no ./ or trailing slash, . for the root', () => {
+    expect(['./', '.', '', 'web/', './web', 'a\\b\\', 'a/./b'].map(normalizePath)).toEqual(['.', '.', '.', 'web', 'web', 'a/b', 'a/b']);
+  });
+
+  it('detection: node and python by their files, a nested one part of the outer one; dotnet solutions and loose projects', () => {
+    const files = [
+      'package.json',
+      'pnpm-lock.yaml',
+      'packages/ui/package.json', // a workspace package: part of the root project
+      'worker/pyproject.toml',
+      'worker/uv.lock',
+      'worker/sub/requirements.txt', // inside the worker project
+      'tools/requirements/dev.txt', // a requirements/ folder: tools is a python project
+      'api/Shop.slnx',
+      'api/Shop.Api/Shop.Api.csproj', // covered by the solution above it
+      'legacy/Old.csproj', // no solution: a project of its own
+      'src/index.ts',
+      'test/fixtures/python-uv/pyproject.toml.fixture', // stored under another name: not a project
+    ];
+    expect(detectProjects(files)).toEqual([
+      { type: 'node', path: '.' },
+      { type: 'dotnet', path: 'api/Shop.slnx' },
+      { type: 'dotnet', path: 'legacy/Old.csproj' },
+      { type: 'python', path: 'tools' },
+      { type: 'python', path: 'worker' },
+    ]);
+    expect(detectProjects(['web\\package.json', 'admin/package.json'])).toEqual([
+      { type: 'node', path: 'admin' },
+      { type: 'node', path: 'web' },
+    ]);
+    expect(detectProjects([])).toEqual([]);
+  });
+
+  it('defaults for a node project at the root (or none detected) are exactly 0.2.0 DEFAULTS', () => {
+    for (const projects of [[{ type: 'node' as const, path: '.' }], []]) {
+      const d = defaultsFor(projects);
+      expect(d.areas).toEqual(DEFAULTS.areas);
+      expect(d.pathsIgnore).toEqual(DEFAULTS.codeql.pathsIgnore);
+      expect(d.semgrepConfigs).toEqual(DEFAULTS.semgrep.configs);
+    }
+  });
+
+  it('defaults for other projects: under their folder; python and dotnet add their rulesets and skipped paths', () => {
+    const d = defaultsFor([
+      { type: 'node', path: 'web' },
+      { type: 'python', path: 'worker' },
+      { type: 'dotnet', path: 'api/Shop.slnx' },
+    ]);
+    expect(d.areas.app).toContain('web/src/');
+    expect(d.areas.app).toEqual(expect.arrayContaining(['worker/', 'api/']));
+    expect(d.areas.tests).toEqual(expect.arrayContaining(['web/test/', 'worker/tests/']));
+    expect(d.pathsIgnore).toEqual([
+      'web/node_modules',
+      'web/.next',
+      'worker/.venv',
+      'worker/venv',
+      'worker/**/__pycache__',
+      'api/**/bin',
+      'api/**/obj',
+    ]);
+    expect(d.semgrepConfigs).toEqual([...DEFAULTS.semgrep.configs, 'p/python', 'p/csharp']);
+    // at the root, python's code has no fixed folder: "./" takes what nothing else matched
+    expect(defaultsFor([{ type: 'python', path: '.' }]).areas.app).toEqual(['./']);
+  });
+});
+
+describe('CodeQL languages', () => {
+  it('node projects: JavaScript; no project detected: JavaScript, as 0.2.0; others not yet', () => {
+    expect(
+      codeqlLanguages([
+        { type: 'node', path: '.' },
+        { type: 'node', path: 'admin' },
+      ]),
+    ).toEqual(['javascript']);
+    expect(codeqlLanguages([])).toEqual(['javascript']);
+    expect(codeqlLanguages([{ type: 'python', path: '.' }])).toEqual([]);
   });
 });

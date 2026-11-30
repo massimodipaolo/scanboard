@@ -1,22 +1,26 @@
 /**
- * Local CodeQL scan of the JavaScript/TypeScript sources (security-extended queries).
+ * Local CodeQL scan (security-extended queries) of each language the repository's projects call for
+ * (codeql-languages.mts): JavaScript/TypeScript for node projects.
  *
- *   scanboard tool codeql                      # build the database (only if the sources changed), analyze, list the findings
- *   scanboard tool codeql --rebuild            # always rebuild the database
+ *   scanboard tool codeql                      # build each database (only if its sources changed), analyze, list the findings
+ *   scanboard tool codeql --language python    # only that language (repeat for several): javascript, python, csharp
+ *   scanboard tool codeql --rebuild            # always rebuild the databases
  *   scanboard tool codeql --report md,html     # also write <dataDir>/codeql/results.md / results.html (or one of them)
- *   scanboard tool codeql --report-only        # no scan: rewrite the reports from the last results.sarif (default md,html)
- *   scanboard tool codeql --update-queries     # get the latest query pack first
+ *   scanboard tool codeql --report-only        # no scan: rewrite the reports from the last results (default md,html)
+ *   scanboard tool codeql --update-queries     # get the latest query packs first
  *
  * The CLI comes from $CODEQL, then PATH, then %LOCALAPPDATA%\codeql-home\codeql (a folder of its own: see
- * warnCrowdedInstall), then %LOCALAPPDATA%\codeql. The query pack
- * (codeql/javascript-queries: the queries and their library models, not a vulnerability feed) is downloaded only when
- * it isn't installed, every codeql.packCheckDays (14), or with --update-queries (query-pack.json records the last check).
- * Database, SARIF and reports go to <dataDir>/codeql/ (git-ignored). Exits 1 when it finds anything, 2 on a usage error,
+ * warnCrowdedInstall), then %LOCALAPPDATA%\codeql. Each language's query pack (codeql/javascript-queries…: the queries
+ * and their library models, not a vulnerability feed) is downloaded only when it isn't installed, every
+ * codeql.packCheckDays (14), or with --update-queries (its query-pack.json records the last check). Each language has
+ * its database, fingerprint, pack state and SARIF in <dataDir>/codeql/<language>/; the reports, all languages
+ * together, are <dataDir>/codeql/results.md / .html (git-ignored). Exits 1 when it finds anything, 2 on a usage error,
  * a missing CLI or a scan already running.
  *
- * CodeQL can't update a JavaScript database incrementally, so any change means a full rebuild. To skip the rebuild when
- * nothing changed, the script fingerprints the files git sees (tracked plus untracked, not ignored), the CLI and the
- * config. A change to a git-ignored file that CodeQL still extracts isn't detected: use --rebuild for that.
+ * CodeQL can't update a database incrementally, so any change means a full rebuild. To skip the rebuild when nothing
+ * changed, each language fingerprints its sources among the files git sees (tracked plus untracked, not ignored; every
+ * file for JavaScript), the CLI and the config. A change to a git-ignored file that CodeQL still extracts isn't
+ * detected: use --rebuild for that.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -26,6 +30,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createSteps, fmt } from './cli-steps.mjs';
 import { CODEQL_NOT_FOUND, crowdedAdvice, crowdedInstall, locateCodeql } from './codeql-cli.mjs';
+import { CODEQL_LANGUAGE_NAMES, CODEQL_LANGUAGES, codeqlLanguages, type CodeqlLanguage } from './codeql-languages.mjs';
 import { loadProjectOrExit } from './config.mjs';
 import {
   REPORT_FORMATS,
@@ -38,18 +43,27 @@ import {
   type ReportMeta,
 } from './codeql-report.mjs';
 
-const USAGE = `Usage: scanboard tool codeql [--rebuild] [--update-queries] [--report md|html|md,html] [--report-only]
+const USAGE = `Usage: scanboard tool codeql [--language <l>]... [--rebuild] [--update-queries] [--report md|html|md,html] [--report-only]
 
-  --rebuild          always rebuild the CodeQL database (default: only when the sources changed)
-  --update-queries   download the latest query pack first (default: the installed one; downloaded if there's none)
+  --language <l>     only this language: ${CODEQL_LANGUAGE_NAMES.join(', ')} (default: those of the repository's projects)
+  --rebuild          always rebuild the CodeQL databases (default: only when their sources changed)
+  --update-queries   download the latest query packs first (default: the installed ones; downloaded if there's none)
   --report <fmt>     also write a report: md, html, or both (comma-separated or repeated)
   --report-only      skip the scan and rewrite the reports from the last results.sarif (default formats: md,html)
   -h, --help`;
 
-let args: { rebuild?: boolean; 'update-queries'?: boolean; report?: string[]; 'report-only'?: boolean; help?: boolean };
+let args: {
+  language?: string[];
+  rebuild?: boolean;
+  'update-queries'?: boolean;
+  report?: string[];
+  'report-only'?: boolean;
+  help?: boolean;
+};
 try {
   args = parseArgs({
     options: {
+      language: { type: 'string', multiple: true },
       rebuild: { type: 'boolean' },
       'update-queries': { type: 'boolean' },
       report: { type: 'string', multiple: true },
@@ -84,16 +98,38 @@ const reportFormats = formats as ReportFormat[];
 const project = loadProjectOrExit();
 const { root } = project;
 const out = project.dirs.codeql;
-const db = join(out, 'db');
-const fingerprintFile = join(out, 'db.fingerprint');
-const sarif = join(out, 'results.sarif');
 const reportBase = join(out, 'results');
 const config = join(out, 'config.yml');
-const queryPack = 'codeql/javascript-queries';
-const suite = `${queryPack}:codeql-suites/javascript-security-extended.qls`;
+
+const unknownLanguage = args.language?.find((l) => !(CODEQL_LANGUAGE_NAMES as string[]).includes(l));
+if (unknownLanguage !== undefined) {
+  console.error(`Unknown language "${unknownLanguage}": use ${CODEQL_LANGUAGE_NAMES.join(', ')}.\n\n${USAGE}`);
+  process.exit(2);
+}
+const languages: CodeqlLanguage[] = args.language?.length
+  ? CODEQL_LANGUAGE_NAMES.filter((l) => args.language!.includes(l))
+  : codeqlLanguages(project.projects);
+if (!languages.length) {
+  console.error(
+    `No language to analyze: none of the projects (${project.projects.map((p) => `${p.type} ${p.path}`).join(', ')}) is in a language this scan covers.`,
+  );
+  process.exit(2);
+}
+
+/** Where one language keeps its database, fingerprint, query pack state and results. */
+const dirOf = (l: CodeqlLanguage) => {
+  const dir = join(out, l);
+  return {
+    dir,
+    db: join(dir, 'db'),
+    fingerprint: join(dir, 'db.fingerprint'),
+    sarif: join(dir, 'results.sarif'),
+    packState: join(dir, 'query-pack.json'),
+  };
+};
+
 /** how often to look for a newer query pack: new ones come out every couple of weeks */
 const PACK_CHECK_DAYS = project.config.codeql.packCheckDays;
-const packStateFile = join(out, 'query-pack.json');
 interface PackState {
   version?: string;
   /** when a download of the latest pack last succeeded (ms) */
@@ -101,10 +137,10 @@ interface PackState {
 }
 
 /**
- * The newest installed version of the query pack, from the local pack cache (no network), or undefined if there's
+ * The newest installed version of a query pack, from the local pack cache (no network), or undefined if there's
  * none. In `resolve packs` the cache is the step that lists versions per pack: found[name][version].
  */
-function installedPack(cli: string): string | undefined {
+function installedPack(cli: string, queryPack: string): string | undefined {
   const r = spawnSync(cli, ['resolve', 'packs', '--kind=query', '--format=json'], { cwd: root, encoding: 'utf8' });
   let steps: { type: string; found?: Record<string, Record<string, unknown>> }[];
   try {
@@ -124,7 +160,8 @@ function installedPack(cli: string): string | undefined {
 const forceRebuild = !!args.rebuild;
 const updateQueries = !!args['update-queries'];
 
-const { log, step, elapsed } = createSteps((reportOnly ? 1 : 5) + (reportFormats.length ? 1 : 0));
+// locate the CLI, then per language: query pack, database, queries; then read the results (and write the reports)
+const { log, step, elapsed } = createSteps((reportOnly ? 1 : 2 + 3 * languages.length) + (reportFormats.length ? 1 : 0));
 
 function findCli(): string {
   const cli = locateCodeql();
@@ -153,11 +190,21 @@ function git(args: string[]): string | undefined {
   return r.status === 0 ? r.stdout.trim() : undefined;
 }
 
-/** Hash of everything the database depends on: the source files git sees, the CLI and the extractor config. */
-function sourceFingerprint(cli: string, configText: string): { hash: string; files: number } {
-  const ls = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' });
+/**
+ * Hash of everything a database depends on: its source files among those git sees (`sources`: all of them when
+ * undefined), the CLI and the extractor config.
+ */
+function sourceFingerprint(cli: string, configText: string, sources?: RegExp): { hash: string; files: number } {
+  const ls = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
   if (ls.status !== 0) throw new Error(`git ls-files failed: ${ls.stderr}`);
-  const files = ls.stdout.split('\0').filter(Boolean).sort();
+  const files = ls.stdout
+    .split('\0')
+    .filter((f) => f && (!sources || sources.test(f)))
+    .sort();
   const h = createHash('sha256')
     .update(`cli:${cli}:${statSync(cli, { throwIfNoEntry: false })?.mtimeMs ?? ''}\n`)
     .update(`config:${configText}\n`);
@@ -194,7 +241,7 @@ function readIfExists(path: string): string {
 const meta: ReportMeta = [];
 
 log(
-  `CodeQL ${reportOnly ? 'report' : 'scan'} · root ${root}${forceRebuild ? ' · --rebuild' : ''}${reportFormats.length ? ` · report ${reportFormats.join(',')}` : ''}`,
+  `CodeQL ${reportOnly ? 'report' : 'scan'} · ${languages.map((l) => CODEQL_LANGUAGES[l].label).join(', ')} · root ${root}${forceRebuild ? ' · --rebuild' : ''}${reportFormats.length ? ` · report ${reportFormats.join(',')}` : ''}`,
 );
 mkdirSync(out, { recursive: true });
 
@@ -220,42 +267,14 @@ if (reportOnly) {
   process.on('exit', () => rmSync(lock, { force: true }));
   process.on('SIGINT', () => process.exit(130));
 
-  // the installed pack is used as is; every PACK_CHECK_DAYS days (or with --update-queries) the latest is downloaded
-  const packVersion = step('Query pack', () => {
-    let state: PackState = {};
-    try {
-      state = JSON.parse(readFileSync(packStateFile, 'utf8')) as PackState;
-    } catch {
-      // never checked by this script
-    }
-    const have = installedPack(cli);
-    const days = state.checkedAt ? Math.floor((Date.now() - state.checkedAt) / 86_400_000) : undefined;
-    if (have && !updateQueries && days !== undefined && days <= PACK_CHECK_DAYS)
-      log(`  ${queryPack}@${have}, checked for updates ${days} day(s) ago (every ${PACK_CHECK_DAYS} days; --update-queries now)`);
-    else {
-      const why = !have
-        ? 'not installed'
-        : updateQueries
-          ? '--update-queries'
-          : days === undefined
-            ? 'never checked for updates'
-            : `last checked ${days} days ago`;
-      log(`  ${why}: downloading the latest ${queryPack}`);
-      log(`$ codeql pack download ${queryPack}`);
-      const r = spawnSync(cli, ['pack', 'download', queryPack], { cwd: root, stdio: 'inherit' });
-      if (r.status === 0) state = { checkedAt: Date.now() };
-      else if (!have) {
-        log(`✖ codeql pack download exited with ${r.status ?? r.signal ?? r.error?.message}, and no pack is installed`);
-        process.exit(r.status ?? 1);
-      } else log(`  ⚠ download failed (exit ${r.status}), offline? Using the installed ${have}; the next scan tries again`);
-    }
-    const version = installedPack(cli) ?? have;
-    // for `scanboard`, which shows the pack and its last check in the report
-    writeFileSync(packStateFile, JSON.stringify({ version, checkedAt: state.checkedAt } satisfies PackState, null, 2));
-    return version;
-  });
+  // 0.2.0 kept one JavaScript database at the top of the folder: each language now has its own (one rebuild)
+  const old = ['db', 'db.fingerprint', 'results.sarif', 'query-pack.json'].map((f) => join(out, f)).filter((f) => existsSync(f));
+  if (old.length) {
+    log('  removing the database of the previous layout: each language now has a folder of its own');
+    for (const f of old) rmSync(f, { recursive: true, force: true });
+  }
 
-  // what the extractor skips: codeql.pathsIgnore (dependencies, build output, …) and the data folder
+  // what the extractors skip: codeql.pathsIgnore (dependencies, build output, …) and the data folder
   const ignored = [...new Set([...project.config.codeql.pathsIgnore, project.config.dataDir])];
   const configText = ['paths-ignore:', ...ignored.map((p) => `  - ${JSON.stringify(p)}`), ''].join('\n');
   writeFileSync(config, configText);
@@ -264,66 +283,118 @@ if (reportOnly) {
   // runs, which takes many minutes, must not be reported as the one scanned)
   const head = git(['rev-parse', '--short', 'HEAD']);
   const dirty = git(['status', '--porcelain']);
-
-  const dbState = step('Build database', () => {
-    const fp = sourceFingerprint(cli, configText);
-    const dbExists = existsSync(join(db, 'codeql-database.yml'));
-    const previous = readIfExists(fingerprintFile).trim();
-    log(`  fingerprint ${fp.hash.slice(0, 12)} over ${fp.files} files (previous: ${previous ? previous.slice(0, 12) : 'none'})`);
-
-    if (!forceRebuild && dbExists && previous === fp.hash) {
-      log('  sources unchanged since the last build: reusing the database (pass --rebuild to force)');
-      return 'reused (sources unchanged)';
-    }
-    const why = forceRebuild ? '--rebuild given' : !dbExists ? 'no database yet' : 'sources changed';
-    log(`  rebuilding: ${why}`);
-    rmSync(fingerprintFile, { force: true }); // a failed build must not leave a fingerprint that matches a broken database
-    codeql(cli, [
-      'database',
-      'create',
-      db,
-      '--language=javascript-typescript',
-      `--source-root=${root}`,
-      `--codescanning-config=${config}`,
-      '--overwrite',
-      '--quiet', // otherwise one line per extracted file
-    ]);
-    writeFileSync(fingerprintFile, `${fp.hash}\n`);
-    return `rebuilt (${why})`;
-  });
-
-  step('Run security-extended queries', () => {
-    codeql(cli, [
-      'database',
-      'analyze',
-      db,
-      suite, // never --download: the "Query pack" step made sure it's installed, without a registry check every run
-      '--format=sarif-latest',
-      `--output=${sarif}`,
-      '--sarif-add-snippets', // the code around each location, for the reports
-      '--sarif-include-query-help=always', // each rule's explanation and fix advice, for the reports
-    ]);
-  });
-
   if (head) meta.push(['Commit', `${head}${dirty ? ' + uncommitted changes' : ''}`]);
-  meta.push(['Database', dbState]);
-  if (packVersion) meta.push(['Query pack', `${queryPack}@${packVersion}`]);
+
+  // one language after the other: each database build takes a lot of memory
+  for (const language of languages) {
+    const lang = CODEQL_LANGUAGES[language];
+    const paths = dirOf(language);
+    mkdirSync(paths.dir, { recursive: true });
+
+    // the installed pack is used as is; every PACK_CHECK_DAYS days (or with --update-queries) the latest is downloaded
+    const packVersion = step(`${lang.label}: query pack`, () => {
+      let state: PackState = {};
+      try {
+        state = JSON.parse(readFileSync(paths.packState, 'utf8')) as PackState;
+      } catch {
+        // never checked by this script
+      }
+      const have = installedPack(cli, lang.pack);
+      const days = state.checkedAt ? Math.floor((Date.now() - state.checkedAt) / 86_400_000) : undefined;
+      if (have && !updateQueries && days !== undefined && days <= PACK_CHECK_DAYS)
+        log(`  ${lang.pack}@${have}, checked for updates ${days} day(s) ago (every ${PACK_CHECK_DAYS} days; --update-queries now)`);
+      else {
+        const why = !have
+          ? 'not installed'
+          : updateQueries
+            ? '--update-queries'
+            : days === undefined
+              ? 'never checked for updates'
+              : `last checked ${days} days ago`;
+        log(`  ${why}: downloading the latest ${lang.pack}`);
+        log(`$ codeql pack download ${lang.pack}`);
+        const r = spawnSync(cli, ['pack', 'download', lang.pack], { cwd: root, stdio: 'inherit' });
+        if (r.status === 0) state = { checkedAt: Date.now() };
+        else if (!have) {
+          log(`✖ codeql pack download exited with ${r.status ?? r.signal ?? r.error?.message}, and no pack is installed`);
+          process.exit(r.status ?? 1);
+        } else log(`  ⚠ download failed (exit ${r.status}), offline? Using the installed ${have}; the next scan tries again`);
+      }
+      const version = installedPack(cli, lang.pack) ?? have;
+      // for `scanboard`, which shows the pack and its last check in the report
+      writeFileSync(paths.packState, JSON.stringify({ version, checkedAt: state.checkedAt } satisfies PackState, null, 2));
+      return version;
+    });
+
+    const dbState = step(`${lang.label}: database`, () => {
+      const fp = sourceFingerprint(cli, configText, lang.sources);
+      const dbExists = existsSync(join(paths.db, 'codeql-database.yml'));
+      const previous = readIfExists(paths.fingerprint).trim();
+      log(`  fingerprint ${fp.hash.slice(0, 12)} over ${fp.files} files (previous: ${previous ? previous.slice(0, 12) : 'none'})`);
+
+      if (!forceRebuild && dbExists && previous === fp.hash) {
+        log('  sources unchanged since the last build: reusing the database (pass --rebuild to force)');
+        return 'reused (sources unchanged)';
+      }
+      const why = forceRebuild ? '--rebuild given' : !dbExists ? 'no database yet' : 'sources changed';
+      log(`  rebuilding: ${why}`);
+      rmSync(paths.fingerprint, { force: true }); // a failed build must not leave a fingerprint that matches a broken database
+      codeql(cli, [
+        'database',
+        'create',
+        paths.db,
+        `--language=${lang.cli}`,
+        ...lang.createArgs,
+        `--source-root=${root}`,
+        `--codescanning-config=${config}`,
+        '--overwrite',
+        '--quiet', // otherwise one line per extracted file
+      ]);
+      writeFileSync(paths.fingerprint, `${fp.hash}\n`);
+      return `rebuilt (${why})`;
+    });
+
+    step(`${lang.label}: security-extended queries`, () => {
+      codeql(cli, [
+        'database',
+        'analyze',
+        paths.db,
+        lang.suite, // never --download: the "query pack" step made sure it's installed, without a registry check every run
+        '--format=sarif-latest',
+        `--output=${paths.sarif}`,
+        '--sarif-add-snippets', // the code around each location, for the reports
+        '--sarif-include-query-help=always', // each rule's explanation and fix advice, for the reports
+      ]);
+    });
+
+    meta.push([`${lang.label} database`, dbState]);
+    if (packVersion) meta.push([`${lang.label} query pack`, `${lang.pack}@${packVersion}`]);
+  }
 }
 
-const loaded = step('Read SARIF results', () => loadFindings(sarif, root));
-if (!loaded) {
-  // only with --report-only: a scan always writes the file
-  console.error(`No ${sarif} yet: run a scan first (scanboard tool codeql --report ${reportFormats.join(',')}).`);
+const results = step('Read SARIF results', () =>
+  languages.flatMap((l) => {
+    const loaded = loadFindings(dirOf(l).sarif, root);
+    return loaded ? [{ language: l, ...loaded }] : [];
+  }),
+);
+if (!results.length) {
+  // only with --report-only: a scan always writes the files
+  console.error(`No results yet in ${out}: run a scan first (scanboard tool codeql --report ${reportFormats.join(',') || 'md,html'}).`);
   process.exit(2);
 }
-const { findings, info } = loaded;
-meta.unshift(['Scan finished', new Date(info.scanTime).toLocaleString('en-GB')]);
-meta.push(['Query suite', suite]);
-if (info.codeqlVersion) meta.push(['CodeQL', info.codeqlVersion]);
-meta.push(['Rules run', String(info.rulesRun)]);
-if (info.filesExtracted !== undefined) meta.push(['Files scanned', String(info.filesExtracted)]);
+const findings = results.flatMap((r) => r.findings);
+meta.unshift(['Scan finished', new Date(Math.max(...results.map((r) => r.info.scanTime))).toLocaleString('en-GB')]);
+for (const r of results) {
+  const lang = CODEQL_LANGUAGES[r.language];
+  meta.push([`${lang.label} query suite`, lang.suite]);
+  meta.push([`${lang.label} rules run`, String(r.info.rulesRun)]);
+  if (r.info.filesExtracted !== undefined) meta.push([`${lang.label} files scanned`, String(r.info.filesExtracted)]);
+  meta.push([`${lang.label} SARIF`, dirOf(r.language).sarif]);
+}
+const version = results.find((r) => r.info.codeqlVersion)?.info.codeqlVersion;
+if (version) meta.push(['CodeQL', version]);
 if (!reportOnly) meta.push(['Duration', fmt(elapsed())]);
-meta.push(['SARIF', sarif]);
 
 const reports = reportFormats.length
   ? step(`Write ${reportFormats.join(' + ')} report`, () => writeReports(reportFormats, reportBase, findings, meta, root))
@@ -335,7 +406,7 @@ for (const f of findings) {
 }
 
 console.log('\nOutput:');
-console.log(`  SARIF     ${sarif}`);
+for (const r of results) console.log(`  SARIF     ${dirOf(r.language).sarif}`);
 if (reports.has('md')) console.log(`  Markdown  ${reports.get('md')}   (Ctrl+Shift+V in VS Code for the preview)`);
 if (reports.has('html')) console.log(`  HTML      ${pathToFileURL(reports.get('html')!).href}`);
 if (!reports.size) console.log('  (add --report md,html for a readable report)');

@@ -9,6 +9,8 @@ import {
   applySuppressions,
   areaOfFile,
   byPriority,
+  codeqlHelp,
+  mergeAudit,
   fromAudit,
   fromCodeql,
   fromGitleaks,
@@ -16,6 +18,7 @@ import {
   fromSemgrep,
   parsePurl,
   renderReport,
+  type AuditPart,
   type AuditReport,
   type CheckResult,
   type GitleaksResults,
@@ -509,5 +512,63 @@ describe('priority and report', () => {
   it('a gitleaks finding never carries more than the rule, place and fingerprint', () => {
     const json = JSON.stringify(fromGitleaks(gitleaks));
     for (const k of ['Secret', 'Match', 'secret"', 'match"']) expect(json).not.toContain(k);
+  });
+});
+
+describe('other languages', () => {
+  it('areas: python test files by name; "./" takes what no other prefix matched', () => {
+    const areas = { app: ['./'], scripts: ['scripts/'], tests: ['tests/'] };
+    expect(
+      ['pkg/api.py', 'scripts/seed.py', 'tests/x.py', 'pkg/test_api.py', 'pkg/api_test.py', 'conftest.py'].map((f) => areaOfFile(f, areas)),
+    ).toEqual(['app', 'scripts', 'tests', 'tests', 'tests', 'tests']);
+    expect(areaOfFile('pkg/api.py')).toBe('config'); // the node defaults: no "./"
+  });
+
+  it('CodeQL help links by the language of the rule', () => {
+    expect(codeqlHelp('py/sql-injection')).toBe('https://codeql.github.com/codeql-query-help/python/py-sql-injection/');
+    expect(codeqlHelp('cs/sql-injection')).toBe('https://codeql.github.com/codeql-query-help/csharp/cs-sql-injection/');
+    expect(codeqlHelp('js/xss')).toBe('https://codeql.github.com/codeql-query-help/javascript/js-xss/');
+  });
+});
+
+describe('audit from several projects', () => {
+  const all = fromAudit(audit, new Set(['1101']));
+  const part = (o: Partial<AuditPart>): AuditPart => ({ project: 'node .', target: 'dependencies in pnpm-lock.yaml', findings: [], ...o });
+
+  it('one project: as 0.2.0 reported it', () => {
+    const r = mergeAudit([part({ tool: 'pnpm 12', report: '.scanboard/security/audit.json', findings: all })]);
+    expect(r).toEqual({
+      status: 'findings',
+      reason: undefined,
+      target: 'dependencies in pnpm-lock.yaml',
+      tool: 'pnpm 12',
+      report: '.scanboard/security/audit.json',
+      findings: all,
+    });
+    expect(mergeAudit([part({ tool: 'pnpm 12' })]).status).toBe('clean');
+  });
+
+  it('the same finding from two projects is one, production if either says so', () => {
+    const dev = all.find((f) => f.area === 'dev-dependency')!;
+    const asProd = { ...dev, area: 'prod-dependency' as const, package: { ...dev.package!, via: ['other'] } };
+    const r = mergeAudit([part({ findings: [structuredClone(dev)] }), part({ project: 'node web', findings: [asProd] })]);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ id: dev.id, area: 'prod-dependency' });
+    expect(r.findings[0].package?.via).toEqual(expect.arrayContaining(['other']));
+  });
+
+  it("a project that couldn't be audited: the others still count, the problem is the reason; all failed: an error", () => {
+    const r = mergeAudit([
+      part({ findings: all }),
+      part({ project: 'python worker', target: 'worker', problem: 'python worker: uv not found' }),
+    ]);
+    expect(r).toMatchObject({
+      status: 'findings',
+      reason: 'python worker: uv not found',
+      target: 'dependencies in pnpm-lock.yaml, worker',
+    });
+    expect(r.findings).toEqual(all);
+    expect(mergeAudit([part({ problem: 'a' }), part({ problem: 'b' })])).toMatchObject({ status: 'error', reason: 'a; b', findings: [] });
+    expect(mergeAudit([])).toMatchObject({ status: 'skipped' });
   });
 });

@@ -43,6 +43,7 @@ import {
 } from 'node:child_process';
 import {
   closeSync,
+  existsSync,
   createWriteStream,
   fstatSync,
   mkdirSync,
@@ -56,13 +57,16 @@ import { join, relative } from 'node:path';
 import type { Readable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { fmt } from './cli-steps.mjs';
+import { CODEQL_LANGUAGES, codeqlLanguages, type CodeqlLanguage } from './codeql-languages.mjs';
 import { loadFindings } from './codeql-report.mjs';
-import { loadProjectOrExit, scannerArgs } from './config.mjs';
+import { loadProjectOrExit, projectDir, scannerArgs, type ProjectSpec } from './config.mjs';
 import {
   applySuppressions,
   byPriority,
   CHECKS,
   fromAudit,
+  mergeAudit,
+  type AuditPart,
   fromCodeql,
   fromGitleaks,
   fromScout,
@@ -155,6 +159,8 @@ interface Ran {
 interface Output {
   logFile?: WriteStream;
   keepOut?: boolean;
+  /** where to run it (default: the repository root) */
+  cwd?: string;
 }
 const spawnOptions: SpawnOptionsWithStdioTuple<StdioNull, StdioPipe, StdioPipe> = {
   cwd: root,
@@ -184,7 +190,7 @@ function collect(child: ChildProcessByStdio<null, Readable, Readable>, o: Output
   });
 }
 /** A command, never through a shell. */
-const run = (cmd: string, args: string[], o: Output = {}) => collect(spawn(cmd, args, spawnOptions), o);
+const run = (cmd: string, args: string[], o: Output = {}) => collect(spawn(cmd, args, { ...spawnOptions, cwd: o.cwd ?? root }), o);
 /** One of this folder's scanner scripts, in its own process (they call process.exit), output to the check's log. */
 const script = (name: string, args: string[], logFile: WriteStream) =>
   run(process.execPath, [...scannerArgs(name), ...args], { logFile, keepOut: false });
@@ -193,11 +199,11 @@ const script = (name: string, args: string[], logFile: WriteStream) =>
  * .cmd, which only cmd.exe can start: the only command run through a shell, with fixed arguments, so it has its own
  * spawn call and `run` never goes through a shell.
  */
-function pnpm(args: string[], logFile?: WriteStream) {
+function pnpm(args: string[], logFile?: WriteStream, cwd = root) {
   const execPath = process.env.npm_execpath;
-  if (execPath && /\.[cm]?js$/.test(execPath)) return run(process.execPath, [execPath, ...args], { logFile });
-  if (process.platform !== 'win32') return run('pnpm', args, { logFile });
-  return collect(spawn('cmd.exe', ['/d', '/s', '/c', 'pnpm', ...args], spawnOptions), { logFile });
+  if (execPath && /\.[cm]?js$/.test(execPath)) return run(process.execPath, [execPath, ...args], { logFile, cwd });
+  if (process.platform !== 'win32') return run('pnpm', args, { logFile, cwd });
+  return collect(spawn('cmd.exe', ['/d', '/s', '/c', 'pnpm', ...args], { ...spawnOptions, cwd }), { logFile });
 }
 /** Quick commands whose answer is needed before going on (git, docker inspect): blocking is fine. */
 function runSync(cmd: string, args: string[]) {
@@ -254,10 +260,41 @@ function imageState(): { ok: true; target: string } | { ok: false; reason: strin
 
 type Runner = (logFile: WriteStream) => Promise<Outcome>;
 
+/** Each project's dependencies, with its own tool, merged into the one audit check (mergeAudit). */
 const runAudit: Runner = async (logFile) => {
-  const target = 'dependencies in pnpm-lock.yaml';
+  const many = project.projects.length > 1;
+  const parts = await Promise.all(
+    project.projects.map((p): Promise<AuditPart> => {
+      if (p.type === 'node') return auditNode(p, logFile, many);
+      return Promise.resolve({
+        project: `${p.type} ${p.path}`,
+        target: p.path,
+        findings: [],
+        problem: `${p.type} ${p.path}: not audited yet`,
+      });
+    }),
+  );
+  return mergeAudit(parts);
+};
+
+/** pnpm audit in the project's folder: all dependencies, then --prod to tell production from dev ones. */
+async function auditNode(p: ProjectSpec, logFile: WriteStream, many: boolean): Promise<AuditPart> {
+  const dir = projectDir(p);
+  const cwd = join(root, dir);
+  const label = `node ${dir}`;
+  const where = dir === '.' ? '' : `${dir}/`;
+  const target = `dependencies in ${where}pnpm-lock.yaml`;
+  if (!existsSync(join(cwd, 'pnpm-lock.yaml'))) {
+    const other = ['package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb'].find((f) => existsSync(join(cwd, f)));
+    return {
+      project: label,
+      target: `dependencies in ${where}${other ?? 'package.json'}`,
+      findings: [],
+      problem: other ? `${label}: ${other}, only pnpm projects are audited` : `${label}: no pnpm-lock.yaml (pnpm install writes it)`,
+    };
+  }
   const parse = async (args: string[]): Promise<AuditReport | string> => {
-    const r = await pnpm(['audit', '--json', ...args], logFile);
+    const r = await pnpm(['audit', '--json', ...args], logFile, cwd);
     try {
       return JSON.parse(r.out) as AuditReport; // exits 1 when it finds something: the JSON tells
     } catch {
@@ -265,13 +302,15 @@ const runAudit: Runner = async (logFile) => {
     }
   };
   const [all, prod] = await Promise.all([parse([]), parse(['--prod'])]);
-  if (typeof all === 'string') return { status: 'error', reason: all, target, findings: [] };
-  if (typeof prod === 'string') return { status: 'error', reason: prod, target, findings: [] };
-  writeFileSync(join(out, 'audit.json'), JSON.stringify(all, null, 2));
-  const findings = fromAudit(all, new Set(Object.keys(prod.advisories ?? {})));
-  const version = (await pnpm(['--version'])).out;
-  return withFindings({ target, tool: `pnpm ${version}`, report: rel(join(out, 'audit.json')), findings });
-};
+  for (const r of [all, prod])
+    if (typeof r === 'string') return { project: label, target, findings: [], problem: many ? `${label}: ${r}` : r };
+  // one project: audit.json as in 0.2.0; several: one file each
+  const report = join(out, many ? `audit-node-${dir === '.' ? 'root' : dir.replace(/[^\w.-]+/g, '-')}.json` : 'audit.json');
+  writeFileSync(report, JSON.stringify(all, null, 2));
+  const findings = fromAudit(all as AuditReport, new Set(Object.keys((prod as AuditReport).advisories ?? {})));
+  const version = (await pnpm(['--version'], undefined, cwd)).out;
+  return { project: label, target, tool: `pnpm ${version}`, report: rel(report), findings };
+}
 
 const runScout: Runner = async (logFile) => {
   const target = `image \`${imageName}\``;
@@ -331,11 +370,11 @@ const runSemgrep: Runner = async (logFile) => {
   });
 };
 
-/** The query pack scripts/codeql.mts used, and when it last checked for a newer one. */
-function queryPackNote(): string {
+/** The query pack codeql.mts used for a language, and when it last checked for a newer one. */
+function queryPackNote(language: CodeqlLanguage): string {
   let state: { version?: string; checkedAt?: number };
   try {
-    state = JSON.parse(readFileSync(join(project.dirs.codeql, 'query-pack.json'), 'utf8')) as typeof state;
+    state = JSON.parse(readFileSync(join(project.dirs.codeql, language, 'query-pack.json'), 'utf8')) as typeof state;
   } catch {
     return '';
   }
@@ -346,24 +385,42 @@ function queryPackNote(): string {
     days === undefined || days > project.config.codeql.packCheckDays
       ? ` ⚠️ not checked for over ${project.config.codeql.packCheckDays} days: the next scan tries again`
       : '';
-  return `, query pack ${state.version}${checked}${stale}`;
+  return `query pack ${state.version}${checked}${stale}`;
 }
 
 const runCodeql: Runner = async (logFile) => {
+  const languages = codeqlLanguages(project.projects);
+  const target = 'the sources, security-extended queries';
+  if (!languages.length) return unavailable('no project in a language CodeQL analyzes here', target);
   const started = Date.now();
   const r = await script('codeql', ['--report', 'md,html'], logFile);
-  const target = 'the sources, security-extended queries';
   if (r.status !== 0 && r.status !== 1) {
     const reason = r.status === 2 ? 'CodeQL CLI missing, or another scan running (see its log)' : `the CodeQL scan exited with ${r.status}`;
     return r.status === 2 ? unavailable(reason, target) : { status: 'error', reason, target, findings: [] };
   }
-  const loaded = loadFindings(join(project.dirs.codeql, 'results.sarif'), root);
-  if (!loaded || loaded.info.scanTime < started - 1000) return { status: 'error', reason: 'CodeQL wrote no results', target, findings: [] };
+  const results = languages.map((l) => ({ language: l, loaded: loadFindings(join(project.dirs.codeql, l, 'results.sarif'), root) }));
+  const missing = results.filter((x) => !x.loaded || x.loaded.info.scanTime < started - 1000);
+  if (missing.length)
+    return {
+      status: 'error',
+      reason: `CodeQL wrote no results for ${missing.map((x) => CODEQL_LANGUAGES[x.language].label).join(', ')}`,
+      target,
+      findings: [],
+    };
+  // one language (every node-only repository): worded as in 0.2.0
+  const each = results.map(({ language, loaded }) => {
+    const files = loaded!.info.filesExtracted ? `${loaded!.info.filesExtracted} files` : '';
+    const notes = [files, queryPackNote(language)].filter(Boolean).join(', ');
+    return languages.length === 1 ? (notes ? `, ${notes}` : '') : `${CODEQL_LANGUAGES[language].label}${notes ? ` (${notes})` : ''}`;
+  });
   return withFindings({
-    target: `${target}${loaded.info.filesExtracted ? `, ${loaded.info.filesExtracted} files` : ''}${queryPackNote()}`,
-    tool: `CodeQL ${loaded.info.codeqlVersion ?? ''}`.trim(),
+    target: languages.length === 1 ? `${target}${each[0]}` : `${target}: ${each.join('; ')}`,
+    tool: `CodeQL ${results.find((x) => x.loaded!.info.codeqlVersion)?.loaded!.info.codeqlVersion ?? ''}`.trim(),
     report: rel(join(project.dirs.codeql, 'results.md')),
-    findings: fromCodeql(loaded.findings, areas),
+    findings: fromCodeql(
+      results.flatMap((x) => x.loaded!.findings),
+      areas,
+    ),
   });
 };
 

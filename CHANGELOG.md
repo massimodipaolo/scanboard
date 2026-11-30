@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+Work in progress on the `multi-ecosystem` branch: Python and .NET projects (see `docs/plans/multi-ecosystem.md`).
+
+### Added
+
+- **`projects`** in `scanboard.config.json`: the projects in the repository (`node`, `python`, `dotnet`) and their
+  folders. Not set: detected at each run from the files git sees; `scanboard init` writes what it detects, and
+  `scanboard doctor` warns when the repository no longer matches the list. The projects decide the defaults of
+  `areas`, `codeql.pathsIgnore` and `semgrep.configs`: for a node project at the root, the same as 0.2.0.
+- `audit` runs once per project and merges the findings; a project that can't be audited (for now: anything but pnpm)
+  is reported next to the others' results instead of failing the check.
+- `scanboard tool codeql --language <l>`.
+- `scanboard init` in a repository where scanboard isn't installed: the VS Code entries run
+  `npx -y @massimo.dipaolo/scanboard@<version>`, and the `$schema` links point to that version on unpkg.
+
+### Changed
+
+- **The repository root:** the nearest folder with `scanboard.config.json`, else the git top level (0.2.0: the nearest
+  `package.json`). Only different when running from a sub-package of a monorepo without a config.
+- CodeQL keeps one folder per language, `<dataDir>/codeql/<language>/`: the first scan after upgrading rebuilds the
+  database once. The reports stay at `<dataDir>/codeql/results.md` / `.html`.
+- Python test files (`test_*.py`, `*_test.py`, `conftest.py`) count as tests; CodeQL help links point to the rule's
+  language.
+
+Finding IDs don't change: a test pins those 0.2.0 computes.
+
 ## 0.2.0
 
 ### Breaking: two files renamed

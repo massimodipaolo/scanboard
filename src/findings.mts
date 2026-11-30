@@ -86,13 +86,20 @@ const idOf = (check: Check, key: string) => `${check}-${hash(`${check}\0${key}`)
 
 export type Areas = ScanboardConfig['areas'];
 
-/** By path prefix, from the project's config (an exact file name counts too); tests also by file name (*.test.ts). */
+/** Test files by name, wherever they are: *.test.ts, *.spec.js…; test_*.py, *_test.py, conftest.py. */
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$/;
+
+/**
+ * By path prefix, from the project's config (an exact file name counts too); tests also by file name. `./` in
+ * areas.app takes whatever no other prefix matched (a python or dotnet project at the root).
+ */
 export function areaOfFile(file: string, areas: Areas = DEFAULTS.areas): Area {
   const f = file.replace(/\\/g, '/');
-  const under = (prefixes: string[]) => prefixes.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
-  if (under(areas.tests) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(f)) return 'tests';
+  const under = (prefixes: string[]) => prefixes.some((p) => p !== './' && (p.endsWith('/') ? f.startsWith(p) : f === p));
+  if (under(areas.tests) || TEST_FILE.test(f)) return 'tests';
   if (under(areas.app)) return 'app';
   if (under(areas.scripts)) return 'scripts';
+  if (areas.app.includes('./')) return 'app';
   return 'config';
 }
 
@@ -106,7 +113,10 @@ export function severityOfScore(score: number): Severity {
 
 // ---------- CodeQL (the findings loadFindings() reads from results.sarif)
 
-const codeqlHelp = (rule: string) => `https://codeql.github.com/codeql-query-help/javascript/${rule.replace(/\//g, '-')}/`;
+/** The help folder of each language, from the prefix of its rule IDs (js/xss, py/sql-injection, cs/…). */
+const CODEQL_HELP_LANGUAGE: Record<string, string> = { js: 'javascript', py: 'python', cs: 'csharp' };
+export const codeqlHelp = (rule: string) =>
+  `https://codeql.github.com/codeql-query-help/${CODEQL_HELP_LANGUAGE[rule.split('/')[0]] ?? 'javascript'}/${rule.replace(/\//g, '-')}/`;
 
 export function fromCodeql(findings: CodeqlFinding[], areas?: Areas): SecurityFinding[] {
   return findings.map((f) => {
@@ -316,6 +326,54 @@ export function fromAudit(report: AuditReport, prodIds: Set<string>): SecurityFi
   });
 }
 
+// ---------- audit: one part per project, merged into the one check
+
+/** One project's audit: its findings, or why it couldn't be audited. */
+export interface AuditPart {
+  /** the project as people know it: "node web", "python ." */
+  project: string;
+  /** what was audited, in words: "dependencies in web/pnpm-lock.yaml" */
+  target: string;
+  tool?: string;
+  /** the tool's raw report, relative to the repository root */
+  report?: string;
+  findings: SecurityFinding[];
+  /** why this project couldn't be audited (a missing tool or lockfile, a failed run): the others still count */
+  problem?: string;
+}
+
+/**
+ * The audit check from its parts. The same finding from two projects (same ID: same advisory and package) is one, a
+ * production dependency if either says so. A part with a problem doesn't hide the others' findings: the check fails
+ * only when no part could be audited, and otherwise carries the problems as its reason.
+ */
+export function mergeAudit(parts: AuditPart[]): Pick<CheckResult, 'status' | 'reason' | 'target' | 'tool' | 'report' | 'findings'> {
+  if (!parts.length) return { status: 'skipped', reason: 'no node, python or dotnet project found', target: 'dependencies', findings: [] };
+  const ok = parts.filter((p) => !p.problem);
+  const problems = parts.filter((p) => p.problem).map((p) => p.problem!);
+  const target = parts.map((p) => p.target).join(', ');
+  if (!ok.length) return { status: 'error', reason: problems.join('; '), target, findings: [] };
+  const byId = new Map<string, SecurityFinding>();
+  for (const f of ok.flatMap((p) => p.findings)) {
+    const seen = byId.get(f.id);
+    if (!seen) byId.set(f.id, f);
+    else {
+      if (f.area === 'prod-dependency') seen.area = 'prod-dependency';
+      if (seen.package && f.package?.via) seen.package.via = [...new Set([...(seen.package.via ?? []), ...f.package.via])];
+    }
+  }
+  const findings = [...byId.values()];
+  const tools = [...new Set(ok.map((p) => p.tool).filter(Boolean))];
+  return {
+    status: findings.length ? 'findings' : 'clean',
+    reason: problems.length ? problems.join('; ') : undefined,
+    target,
+    tool: tools.length ? tools.join(', ') : undefined,
+    report: ok.find((p) => p.report)?.report,
+    findings,
+  };
+}
+
 // ---------- docker scout cves --format sarif
 
 interface ScoutRule {
@@ -503,7 +561,11 @@ function checkStatus(r: CheckResult | undefined, open: number): string {
   if (!r) return '— not run yet';
   if (r.status === 'skipped') return `⏭ skipped: ${mdEscape(r.reason ?? '')}`;
   if (r.status === 'error') return `⚠️ failed: ${mdEscape(r.reason ?? '')}`;
-  return r.findings.length ? `❌ ${open} open${open < r.findings.length ? ` (${r.findings.length - open} suppressed)` : ''}` : '✅ clean';
+  const result = r.findings.length
+    ? `❌ ${open} open${open < r.findings.length ? ` (${r.findings.length - open} suppressed)` : ''}`
+    : '✅ clean';
+  // a partial result: what couldn't be checked (one project of several)
+  return r.reason ? `${result}<br>⚠️ ${mdEscape(r.reason)}` : result;
 }
 
 export function renderReport(results: Partial<Record<Check, CheckResult>>, s: SuppressionCheck, ctx: ReportContext): string {

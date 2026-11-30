@@ -6,7 +6,17 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crowdedAdvice, crowdedInstall, locateCodeql, CODEQL_NOT_FOUND } from './codeql-cli.mjs';
-import { ALL_CHECKS, CONFIG_FILE, findRoot, loadProject, type Project } from './config.mjs';
+import { codeqlLanguages } from './codeql-languages.mjs';
+import {
+  ALL_CHECKS,
+  CONFIG_FILE,
+  detectProjects,
+  findRoot,
+  loadProject,
+  repositoryFiles,
+  type Project,
+  type ProjectSpec,
+} from './config.mjs';
 
 type Check = (typeof ALL_CHECKS)[number];
 
@@ -41,6 +51,21 @@ if (project) {
       ? `${project.config.dataDir}/ is git-ignored`
       : `${project.config.dataDir}/ is not git-ignored: add /${project.config.dataDir}/ to .gitignore (scanboard init does)`,
   );
+
+  // the projects: from the config, or detected; a configured list that no longer matches the repository is a warning
+  const name = (p: ProjectSpec) => `${p.type} ${p.path}`;
+  const list = project.projects.length ? project.projects.map(name).join(', ') : 'none';
+  if (project.projectsFrom === 'detected') add('ok', 'projects', `${list} (detected: "projects" in ${CONFIG_FILE} fixes the list)`);
+  else {
+    const detected = detectProjects(repositoryFiles(root)).map(name);
+    const configured = project.projects.map(name);
+    const added = detected.filter((p) => !configured.includes(p));
+    const gone = configured.filter((p) => !detected.includes(p));
+    const drift = [added.length ? `not in the config: ${added.join(', ')}` : '', gone.length ? `no longer found: ${gone.join(', ')}` : '']
+      .filter(Boolean)
+      .join('; ');
+    add(drift ? 'warn' : 'ok', 'projects', drift ? `${list}; ${drift} (update "projects" in ${CONFIG_FILE})` : list);
+  }
 }
 
 // ---------- tools: a missing one is a warning only when a configured check needs it
@@ -50,8 +75,12 @@ const major = Number(process.versions.node.split('.')[0]);
 add(major >= 22 ? 'ok' : 'fail', 'node', `${process.versions.node}${major >= 22 ? '' : ': scanboard needs 22 or later'}`);
 const git = run('git', ['--version']);
 add(git.ok ? 'ok' : 'fail', 'git', git.ok ? git.out : 'not found: every check needs it');
+// pnpm audits the node projects; none (or no audit): not needed
+const nodeProjects = !project || project.projects.some((p) => p.type === 'node');
 const pnpm = run('pnpm', ['--version']);
-add(pnpm.ok ? 'ok' : 'fail', 'pnpm', pnpm.ok ? pnpm.out : 'not found: the audit check needs it (npm i -g pnpm)');
+if (pnpm.ok) add('ok', 'pnpm', pnpm.out);
+else if (nodeProjects && uses('audit')) add('fail', 'pnpm', 'not found: the audit check needs it for the node projects (npm i -g pnpm)');
+else add('ok', 'pnpm', 'not found: not needed, no node project to audit');
 
 // the image: Scout reads it, and the secret scan too when the project builds one
 const dockerfile = project && (project.config.image.dockerfile ?? join(project.config.image.context, 'Dockerfile')).replace(/\\/g, '/');
@@ -107,8 +136,15 @@ const tokenSource = process.env.SEMGREP_APP_TOKEN
 add('ok', 'semgrep token', tokenSource ? `set (in ${tokenSource})` : 'not set: optional, Semgrep runs without signing in');
 
 const cli = locateCodeql();
-if (!cli && uses('codeql')) add('warn', 'codeql', `${CODEQL_NOT_FOUND} Until then the codeql check is skipped.`);
-else if (!cli) add('ok', 'codeql', `not found: not needed, codeql isn't in "checks"`);
+const codeqlLanguagesHere = codeqlLanguages(project?.projects ?? []);
+if (!cli && uses('codeql') && codeqlLanguagesHere.length)
+  add('warn', 'codeql', `${CODEQL_NOT_FOUND} Until then the codeql check is skipped.`);
+else if (!cli)
+  add(
+    'ok',
+    'codeql',
+    `not found: not needed, ${uses('codeql') ? 'no project in a language it analyzes here' : `codeql isn't in "checks"`}`,
+  );
 else {
   const v = run(cli, ['version', '--format=terse']);
   const crowded = crowdedInstall(cli);

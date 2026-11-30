@@ -1,16 +1,28 @@
 /**
- * Where a project's settings live: scanboard.config.json at its root (optional), merged over defaults for a Next.js +
- * pnpm + Docker project. Every scanner reads it, so a project changes behaviour here, never in the code.
+ * Where a repository's settings live: scanboard.config.json at its root (optional), merged over defaults. The projects
+ * in the repository (node, python, dotnet: `projects`, else detected from the files git sees) decide the defaults that
+ * depend on them: areas, the paths CodeQL skips, the Semgrep rulesets. Every scanner reads it, so a repository changes
+ * behaviour here, never in the code.
  *
- * Kept free of side effects except reading the file, so the rules can be tested (test/config.test.ts).
+ * Kept free of side effects except reading the file and listing the files git sees, so the rules can be tested
+ * (test/config.test.ts).
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, join, posix, resolve } from 'node:path';
 
 export const CONFIG_FILE = 'scanboard.config.json';
 export const SUPPRESSIONS_FILE = 'scanboard.suppressions.json';
 
 export const ALL_CHECKS = ['audit', 'scout', 'secrets', 'semgrep', 'codeql'] as const;
+
+export const PROJECT_TYPES = ['node', 'python', 'dotnet'] as const;
+export type ProjectType = (typeof PROJECT_TYPES)[number];
+/** A project in the repository: its type, and its folder (`.` for the root), or for dotnet a solution or project file. */
+export interface ProjectSpec {
+  type: ProjectType;
+  path: string;
+}
 
 export interface Allowlist {
   description: string;
@@ -21,6 +33,8 @@ export interface Allowlist {
 export interface ScanboardConfig {
   /** git-ignored folder for every scanner's output: <dataDir>/security, /codeql, /gitleaks, /semgrep */
   dataDir: string;
+  /** the projects in the repository; when not set, detected at each run (detectProjects) */
+  projects?: ProjectSpec[];
   /** the checks `scanboard` runs when none is named */
   checks: (typeof ALL_CHECKS)[number][];
   image: {
@@ -65,8 +79,29 @@ export function parseConfig(raw: unknown): ScanboardConfig {
   const known = (o: Json, keys: string[], where: string) => {
     for (const k of Object.keys(o)) if (!keys.includes(k) && k !== '$schema') problems.push(`unknown setting "${where}${k}"`);
   };
-  known(raw, ['dataDir', 'checks', 'image', 'areas', 'envFiles', 'gitleaks', 'semgrep', 'codeql'], '');
+  known(raw, ['dataDir', 'projects', 'checks', 'image', 'areas', 'envFiles', 'gitleaks', 'semgrep', 'codeql'], '');
   const c: ScanboardConfig = structuredClone(DEFAULTS);
+
+  if (raw.projects !== undefined) {
+    const list = raw.projects;
+    const ok =
+      Array.isArray(list) &&
+      list.every(
+        (p) =>
+          isObject(p) &&
+          Object.keys(p).every((k) => k === 'type' || k === 'path') &&
+          (PROJECT_TYPES as readonly unknown[]).includes(p.type) &&
+          typeof p.path === 'string' &&
+          p.path.trim() !== '' &&
+          !/^([\\/]|[a-zA-Z]:)/.test(p.path) &&
+          !p.path.split(/[\\/]/).includes('..'),
+      );
+    if (!ok)
+      problems.push(
+        `"projects" must be a list of { "type": ${PROJECT_TYPES.map((t) => `"${t}"`).join(' | ')}, "path": "a folder or file inside the repository" }`,
+      );
+    else c.projects = (list as ProjectSpec[]).map((p) => ({ type: p.type, path: normalizePath(p.path) }));
+  }
 
   if (raw.dataDir !== undefined) {
     if (typeof raw.dataDir !== 'string' || !raw.dataDir.trim() || raw.dataDir.startsWith('/') || raw.dataDir.includes('..'))
@@ -164,20 +199,164 @@ export function parseConfig(raw: unknown): ScanboardConfig {
   return c;
 }
 
-/** The project root: the nearest folder with a package.json, from the current directory up. */
-export function findRoot(from = process.cwd()): string {
-  let dir = resolve(from);
-  for (;;) {
-    if (existsSync(join(dir, 'package.json'))) return dir;
-    const up = dirname(dir);
-    if (up === dir) return resolve(from);
-    dir = up;
+/** A repository-relative path: forward slashes, no `./` or trailing slash, `.` for the root. */
+export function normalizePath(p: string): string {
+  const n = posix.normalize(p.replace(/\\/g, '/')).replace(/\/+$/, '');
+  return n === '' || n === './' ? '.' : n.replace(/^\.\//, '');
+}
+
+// ---------- the projects in a repository
+
+/** `a` is `b` or a folder above it (`.` is above everything). */
+const covers = (a: string, b: string) => a === '.' || a === b || b.startsWith(`${a}/`);
+
+const NODE_MARKER = /^package\.json$/;
+const PYTHON_MARKER = /^(pyproject\.toml|uv\.lock|Pipfile|Pipfile\.lock|setup\.py|requirements[\w.-]*\.txt)$/;
+const SOLUTION = /\.slnx?$/;
+const DOTNET_PROJECT = /\.(cs|fs|vb)proj$/;
+
+/**
+ * The projects in a repository, from the paths of the files git sees (so nothing git-ignored: no node_modules, .venv,
+ * bin). node: a folder with package.json; python: a folder with pyproject.toml, uv.lock, a Pipfile, setup.py or
+ * requirements files (also a requirements/ folder of them); a folder of either type inside another of the same type is
+ * part of it (a workspace package, a sub-package). dotnet: each solution, and each project file no solution in its
+ * folder or above covers. Sorted by path, then type.
+ */
+export function detectProjects(files: string[]): ProjectSpec[] {
+  const dirs: Record<'node' | 'python', Set<string>> = { node: new Set(), python: new Set() };
+  const solutions: string[] = [];
+  const projectFiles: string[] = [];
+  for (const raw of files) {
+    const f = normalizePath(raw);
+    const dir = posix.dirname(f) === '.' ? '.' : posix.dirname(f);
+    const name = posix.basename(f);
+    if (NODE_MARKER.test(name)) dirs.node.add(dir);
+    else if (PYTHON_MARKER.test(name)) dirs.python.add(dir);
+    else if (/\.txt$/.test(name) && posix.basename(dir) === 'requirements')
+      dirs.python.add(posix.dirname(dir) === '.' ? '.' : posix.dirname(dir));
+    else if (SOLUTION.test(name)) solutions.push(f);
+    else if (DOTNET_PROJECT.test(name)) projectFiles.push(f);
   }
+  const outermost = (set: Set<string>) => {
+    const sorted = [...set].sort((a, b) =>
+      a === '.' ? -1 : b === '.' ? 1 : a.split('/').length - b.split('/').length || a.localeCompare(b),
+    );
+    const kept: string[] = [];
+    for (const d of sorted) if (!kept.some((k) => covers(k, d))) kept.push(d);
+    return kept;
+  };
+  const solutionDirs = solutions.map((s) => (posix.dirname(s) === '.' ? '.' : posix.dirname(s)));
+  const found: ProjectSpec[] = [
+    ...outermost(dirs.node).map((path) => ({ type: 'node' as const, path })),
+    ...outermost(dirs.python).map((path) => ({ type: 'python' as const, path })),
+    ...solutions.map((path) => ({ type: 'dotnet' as const, path })),
+    ...projectFiles
+      .filter((p) => !solutionDirs.some((d) => covers(d, posix.dirname(p) === '.' ? '.' : posix.dirname(p))))
+      .map((path) => ({ type: 'dotnet' as const, path })),
+  ];
+  return found.sort((a, b) => a.path.localeCompare(b.path) || a.type.localeCompare(b.type));
+}
+
+/** The files git sees in the repository (tracked, and untracked but not ignored); outside git, the root's own files. */
+export function repositoryFiles(root: string): string[] {
+  const r = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.status === 0) return r.stdout.split('\0').filter(Boolean);
+  try {
+    return readdirSync(root);
+  } catch {
+    return [];
+  }
+}
+
+/** The folder of a project: itself, or for a dotnet solution or project file, the folder it's in. */
+export const projectDir = (p: ProjectSpec) =>
+  p.type === 'dotnet' && /\.(slnx?|(cs|fs|vb)proj)$/.test(p.path) ? (posix.dirname(p.path) === '.' ? '.' : posix.dirname(p.path)) : p.path;
+
+const NODE_APP = DEFAULTS.areas.app;
+
+/**
+ * The defaults that depend on the projects: areas, the paths CodeQL skips, the Semgrep rulesets. For a node project at
+ * the root (and for no project at all) they are 0.2.0's DEFAULTS, unchanged. `./` in areas.app means "everything not
+ * matched otherwise" (a python or dotnet project at the root, whose code has no fixed folder).
+ */
+export function defaultsFor(projects: ProjectSpec[]): { areas: ScanboardConfig['areas']; pathsIgnore: string[]; semgrepConfigs: string[] } {
+  if (!projects.length)
+    return {
+      areas: structuredClone(DEFAULTS.areas),
+      pathsIgnore: [...DEFAULTS.codeql.pathsIgnore],
+      semgrepConfigs: [...DEFAULTS.semgrep.configs],
+    };
+  const areas = { app: [] as string[], scripts: [] as string[], tests: [] as string[] };
+  const pathsIgnore: string[] = [];
+  const semgrep = [...DEFAULTS.semgrep.configs];
+  for (const p of projects) {
+    const dir = projectDir(p);
+    const under = (x: string) => (dir === '.' ? x : `${dir}/${x}`);
+    if (p.type === 'node') {
+      areas.app.push(...NODE_APP.map(under));
+      areas.scripts.push(under('scripts/'));
+      areas.tests.push(...DEFAULTS.areas.tests.map(under));
+      pathsIgnore.push(...DEFAULTS.codeql.pathsIgnore.map(under));
+    } else if (p.type === 'python') {
+      areas.app.push(dir === '.' ? './' : `${dir}/`);
+      areas.scripts.push(under('scripts/'));
+      areas.tests.push(under('tests/'), under('test/'));
+      pathsIgnore.push(under('.venv'), under('venv'), under('**/__pycache__'));
+      semgrep.push('p/python');
+    } else {
+      areas.app.push(dir === '.' ? './' : `${dir}/`);
+      pathsIgnore.push(under('**/bin'), under('**/obj'));
+      semgrep.push('p/csharp');
+    }
+  }
+  const unique = (xs: string[]) => [...new Set(xs)];
+  return {
+    areas: { app: unique(areas.app), scripts: unique(areas.scripts), tests: unique(areas.tests) },
+    pathsIgnore: unique(pathsIgnore),
+    semgrepConfigs: unique(semgrep),
+  };
+}
+
+/**
+ * The repository root: the nearest folder with scanboard.config.json, from the current directory up; else the git
+ * top level; else the nearest folder with package.json, pyproject.toml or a solution; else the current directory.
+ */
+export function findRoot(from = process.cwd()): string {
+  const start = resolve(from);
+  const upFrom = (has: (dir: string) => boolean): string | undefined => {
+    for (let dir = start; ;) {
+      if (has(dir)) return dir;
+      const up = dirname(dir);
+      if (up === dir) return undefined;
+      dir = up;
+    }
+  };
+  const withConfig = upFrom((d) => existsSync(join(d, CONFIG_FILE)));
+  if (withConfig) return withConfig;
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: start, encoding: 'utf8' });
+  if (top.status === 0 && top.stdout.trim()) return resolve(top.stdout.trim());
+  const marked = upFrom((d) => {
+    if (existsSync(join(d, 'package.json')) || existsSync(join(d, 'pyproject.toml'))) return true;
+    try {
+      return readdirSync(d).some((n) => SOLUTION.test(n));
+    } catch {
+      return false;
+    }
+  });
+  return marked ?? start;
 }
 
 export interface Project {
   root: string;
   config: ScanboardConfig;
+  /** the projects in the repository: from the config, else detected */
+  projects: ProjectSpec[];
+  /** where `projects` came from */
+  projectsFrom: 'config' | 'detected';
   /** absolute paths of each scanner's output folder */
   dirs: { data: string; security: string; codeql: string; gitleaks: string; semgrep: string };
   imageName: string;
@@ -204,10 +383,19 @@ export function loadProject(root = findRoot()): Project {
     }
   }
   const config = parseConfig(raw);
+  const projects = config.projects ?? detectProjects(repositoryFiles(root));
+  // the defaults that depend on the projects, for each of these settings the file doesn't set
+  const set = raw as { areas?: Partial<Record<keyof ScanboardConfig['areas'], unknown>>; semgrep?: Json; codeql?: Json };
+  const computed = defaultsFor(projects);
+  for (const k of ['app', 'scripts', 'tests'] as const) if (set.areas?.[k] === undefined) config.areas[k] = computed.areas[k];
+  if (set.codeql?.pathsIgnore === undefined) config.codeql.pathsIgnore = computed.pathsIgnore;
+  if (set.semgrep?.configs === undefined) config.semgrep.configs = computed.semgrepConfigs;
   const data = join(root, config.dataDir);
   return {
     root,
     config,
+    projects,
+    projectsFrom: config.projects ? 'config' : 'detected',
     dirs: {
       data,
       security: join(data, 'security'),
