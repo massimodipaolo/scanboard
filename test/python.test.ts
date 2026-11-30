@@ -37,7 +37,7 @@ describe('pinned lists', () => {
       '--index-url https://example.invalid/simple',
       'requests[socks]==2.25.0 ; python_version >= "3.9" \\',
       '    --hash=sha256:abc',
-      'flask>=1.0,<2',
+      'fastapi>=0.60,<0.66',
       'Jinja2==2.11.2  # pinned',
     ].join('\n');
     expect(parsePinned(text)).toEqual([

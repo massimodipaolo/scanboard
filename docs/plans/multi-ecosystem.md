@@ -290,10 +290,14 @@ Recorded in `test/samples/` (absolute paths and the user name replaced): `pip-au
 - CodeQL for python projects; `doctor` checks uv and pip-audit when there's a python project.
 - `test/fixtures/python-uv` and `python-requirements`, `pnpm fixtures <name>` (`test/fixtures/make.mts`); this
   repository's Semgrep skips `test/` by default, so their deliberate vulnerabilities don't show in its own scan.
-- **End to end** from `dist/` on the assembled samples: `python-uv` gives 32 audit findings (1 without an OSV
-  rating, said so), CodeQL's 3 planted problems (`py/sql-injection`, certificate validation off, Flask debug mode),
-  7 Semgrep findings; pyyaml (dev group) is a dev dependency, flask, urllib3, werkzeug production ones.
-  `python-requirements`: the same packages, the dev file's as dev. 52 tests.
+- **The Python samples are FastAPI apps run by uvicorn** (not Flask): `fastapi==0.65.1`, `uvicorn==0.11.6`,
+  `requests==2.25.0`, and `pyyaml==5.3` as the dev dependency; three planted problems reached from FastAPI query
+  parameters (SQL built from input, a file path from input) and a request with TLS checks off.
+- **End to end** from `dist/` on the assembled samples: 30 audit findings each, all rated by OSV; pyyaml (dev group,
+  or `requirements-dev.txt`) is a dev dependency, fastapi, starlette, uvicorn, h11, urllib3 and the rest production
+  ones; CodeQL finds the three planted problems (`py/sql-injection`, `py/path-injection`,
+  `py/request-without-cert-validation`), Semgrep the SQL and TLS lines. `test/samples/codeql-python.sarif` re-recorded
+  from this run. 52 tests.
 
 ## Tests
 
