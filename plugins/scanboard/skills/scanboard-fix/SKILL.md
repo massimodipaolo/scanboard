@@ -16,7 +16,7 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
 - How this project verifies a change: a `verify` script if it has one, else its typecheck, lint and test scripts.
   Below, "verify" means that. Read its README for test conventions (where tests live, what they mirror).
 - What each check does, the finding fields and the config: the scanboard README
-  (`node_modules/@massimodipaolo/scanboard/README.md`). Read it once if you haven't in this session.
+  (`node_modules/@massimo.dipaolo/scanboard/README.md`). Read it once if you haven't in this session.
 
 ## Arguments
 

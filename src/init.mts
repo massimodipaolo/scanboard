@@ -60,7 +60,7 @@ if (!read(CONFIG_FILE)) {
   const dataDir = opts['data-dir'] ?? DEFAULTS.dataDir;
   writeFileSync(
     join(root, CONFIG_FILE),
-    `${JSON.stringify({ $schema: './node_modules/@massimodipaolo/scanboard/schema.json', dataDir }, null, 2)}\n`,
+    `${JSON.stringify({ $schema: './node_modules/@massimo.dipaolo/scanboard/schema.json', dataDir }, null, 2)}\n`,
   );
   done.push(`${CONFIG_FILE}: created (dataDir ${dataDir}; every other setting has a default, see the README)`);
 }

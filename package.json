@@ -1,5 +1,5 @@
 {
-  "name": "@massimodipaolo/scanboard",
+  "name": "@massimo.dipaolo/scanboard",
   "version": "0.1.0",
   "description": "On-demand security checks for Next.js + pnpm + Docker projects: pnpm audit, Docker Scout, gitleaks, Semgrep and CodeQL in parallel, one report of every open finding.",
   "license": "MIT",
@@ -35,7 +35,8 @@
     "node": ">=22"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

@@ -17,31 +17,17 @@ takes as long as the slowest check, Semgrep: a few minutes.
 
 ## Install
 
-The package is on GitHub Packages, which needs a token even to install. Once per machine, create a token with
-`read:packages` (GitHub › Settings › Developer settings › Personal access tokens, or `gh auth refresh -s
-read:packages` and then `gh auth token`) and put it in an environment variable, e.g. `GITHUB_PACKAGES_TOKEN`.
-
-In the project, an `.npmrc` (committed: it holds the variable's name, not the token):
-
-```ini
-@massimodipaolo:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_PACKAGES_TOKEN}
-```
-
-Then:
+From npm, as a dev dependency (no token, no registry setup):
 
 ```bash
-pnpm add -D @massimodipaolo/scanboard
+pnpm add -D @massimo.dipaolo/scanboard
 pnpm exec scanboard init      # config, .gitignore, suppressions file, "security" script, VS Code entries
 pnpm exec scanboard doctor    # what each check needs on this machine
 pnpm security                 # every check, one report
 ```
 
-> **Docker builds:** if the project's Dockerfile runs `pnpm install` with dev dependencies, the build needs the
-> token too. Pass it as a build secret, never a build argument (those end up in the image history): mount it in the
-> install step (`RUN --mount=type=secret,id=npm_token,env=GITHUB_PACKAGES_TOKEN pnpm install --frozen-lockfile`),
-> and give scanboard's own build the same secret in `scanboard.config.json`:
-> `"image": { "buildArgs": ["--secret", "id=npm_token,env=GITHUB_PACKAGES_TOKEN"] }`.
+The package has no runtime dependencies. In a Docker image it's only installed in the build stage with the other
+dev dependencies, and never shipped if the image keeps only production dependencies or Next's standalone output.
 
 ## Commands
 

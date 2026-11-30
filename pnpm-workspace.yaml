@@ -1,0 +1,3 @@
+# dependency install scripts: none needed (tsx uses esbuild's prebuilt platform package)
+allowBuilds:
+  esbuild: false
