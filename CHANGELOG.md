@@ -23,7 +23,7 @@ CodeQL scan rebuilds its database once (its folder layout changed).
   build; Semgrep's `p/csharp`. The .NET CLI's telemetry is turned off for these runs unless set otherwise.
 - `scanboard tool codeql --language <l>`.
 - `scanboard init` in a repository where scanboard isn't installed: the VS Code entries run
-  `npx -y @massimo.dipaolo/scanboard@<version>`, and the `$schema` links point to that version on unpkg.
+  `npx -y @websolutespa/scanboard@<version>`, and the `$schema` links point to that version on unpkg.
 
 ### Changed
 
@@ -61,8 +61,8 @@ To upgrade a project set up with 0.1.0:
 git mv security-suppressions.json scanboard.suppressions.json
 ```
 
-and in `scanboard.config.json`, point `$schema` to `./node_modules/@massimo.dipaolo/scanboard/config.schema.json`.
-Optionally, add `"$schema": "./node_modules/@massimo.dipaolo/scanboard/suppressions.schema.json"` to the suppressions
+and in `scanboard.config.json`, point `$schema` to `./node_modules/@websolutespa/scanboard/config.schema.json`.
+Optionally, add `"$schema": "./node_modules/@websolutespa/scanboard/suppressions.schema.json"` to the suppressions
 file (`scanboard init` writes both for a new project).
 
 ### Added

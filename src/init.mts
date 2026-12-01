@@ -8,7 +8,7 @@
  *
  * Installed in the project (a dev dependency), scanboard runs as `pnpm security` and its schemas are read from
  * node_modules; otherwise (a repository without Node, or run through npx) the VS Code entries use
- * `npx -y @massimo.dipaolo/scanboard@<this version>` and the schemas a URL pinned to this version.
+ * `npx -y @websolutespa/scanboard@<this version>` and the schemas a URL pinned to this version.
  *   .env.example                 the optional SEMGREP_APP_TOKEN
  *   .vscode/launch.json          Run and Debug entries: created if missing, else printed to paste (it holds comments)
  *   --skill                      copies the scanboard-fix skill to .claude/skills/
@@ -61,12 +61,12 @@ const eol = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
 
 const version = (JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as { version: string }).version;
 /** scanboard installed in this project (a dev dependency): run as `pnpm security`, schemas from node_modules */
-const installedHere = existsSync(join(root, 'node_modules', '@massimo.dipaolo', 'scanboard', 'package.json'));
+const installedHere = existsSync(join(root, 'node_modules', '@websolutespa', 'scanboard', 'package.json'));
 const schemaUrl = (file: string) =>
-  installedHere ? `./node_modules/@massimo.dipaolo/scanboard/${file}` : `https://unpkg.com/@massimo.dipaolo/scanboard@${version}/${file}`;
+  installedHere ? `./node_modules/@websolutespa/scanboard/${file}` : `https://unpkg.com/@websolutespa/scanboard@${version}/${file}`;
 const hasPackageJson = existsSync(join(root, 'package.json'));
 /** how scanboard runs here, for the VS Code entries and the next steps */
-const runCommand = installedHere && hasPackageJson ? 'pnpm security' : `npx -y @massimo.dipaolo/scanboard@${version}`;
+const runCommand = installedHere && hasPackageJson ? 'pnpm security' : `npx -y @websolutespa/scanboard@${version}`;
 
 // ---------- scanboard.config.json
 if (!read(CONFIG_FILE)) {
@@ -120,7 +120,7 @@ if (!read(SUPPRESSIONS_FILE)) {
 // ---------- package.json script: only when the script can find scanboard (installed in the project)
 const pkgText = read('package.json');
 if (pkgText && !installedHere)
-  todo.push('To run scanboard as pnpm security: pnpm add -D @massimo.dipaolo/scanboard, then scanboard init again (adds the script)');
+  todo.push('To run scanboard as pnpm security: pnpm add -D @websolutespa/scanboard, then scanboard init again (adds the script)');
 if (pkgText && installedHere) {
   const pkg = JSON.parse(pkgText) as { scripts?: Record<string, string> };
   if (!pkg.scripts?.security) {
@@ -179,7 +179,7 @@ if (launch === undefined) {
     `{\n  // scanboard: every entry updates the one report (${dataDir}/security/report.md)\n  "version": "0.2.0",\n  "configurations": [\n${entries}\n  ]\n}\n`,
   );
   done.push('.vscode/launch.json: created with the security entries');
-} else if (!launch.includes('pnpm security') && !launch.includes('@massimo.dipaolo/scanboard')) {
+} else if (!launch.includes('pnpm security') && !launch.includes('@websolutespa/scanboard')) {
   todo.push(`.vscode/launch.json exists (and may hold comments): add these to "configurations" yourself:\n\n${entries}\n`);
 }
 
@@ -203,7 +203,7 @@ if (opts.skill) {
   const markets = { ...(settings.extraKnownMarketplaces as object | undefined) } as Record<string, unknown>;
   const enabled = { ...(settings.enabledPlugins as object | undefined) } as Record<string, unknown>;
   if (!markets.scanboard || enabled['scanboard@scanboard'] !== true) {
-    markets.scanboard ??= { source: { source: 'github', repo: 'massimodipaolo/scanboard' } };
+    markets.scanboard ??= { source: { source: 'github', repo: 'websolutespa/scanboard' } };
     enabled['scanboard@scanboard'] = true;
     mkdirSync(dirname(settingsPath), { recursive: true });
     writeFileSync(settingsPath, `${JSON.stringify({ ...settings, extraKnownMarketplaces: markets, enabledPlugins: enabled }, null, 2)}\n`);

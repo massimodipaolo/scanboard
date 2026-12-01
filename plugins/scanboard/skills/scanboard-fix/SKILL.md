@@ -14,13 +14,13 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
   it, scanboard detects them (`scanboard doctor` lists them).
 - How scanboard runs here: the `security` script in `package.json` (`pnpm security`); else `pnpm exec scanboard`
   when it's installed in the project; else the pinned command in `.vscode/launch.json`
-  (`npx -y @massimo.dipaolo/scanboard@<version>`). Below, `scanboard` means whichever it is.
+  (`npx -y @websolutespa/scanboard@<version>`). Below, `scanboard` means whichever it is.
 - How this project verifies a change: a `verify` script, Makefile target or documented command if it has one; else
   per project, node: its typecheck, lint and test scripts; python: its test runner (usually `uv run pytest`, or
   `pytest`) and the linters/type checkers it configures (ruff, mypy…); dotnet: `dotnet build` and `dotnet test` on the
   solution. Below, "verify" means that. Read its README for test conventions (where tests live, what they mirror).
 - What each check does, the finding fields and the config: the scanboard README
-  (`node_modules/@massimo.dipaolo/scanboard/README.md`, or https://github.com/massimodipaolo/scanboard#readme when
+  (`node_modules/@websolutespa/scanboard/README.md`, or https://github.com/websolutespa/scanboard#readme when
   it isn't installed in the project). Read it once if you haven't in this session.
 
 ## Arguments
@@ -192,4 +192,4 @@ Also remove entries the report lists as unused or expired when the finding is go
   a test, planned suppressions a fix made unnecessary, and anything you were unsure about.
 - The commits made, and that nothing was pushed.
 - Anything that looks like a scanboard bug (a wrong area, a broken report, a check that fails for no reason of the
-  project's): say so, for https://github.com/massimodipaolo/scanboard/issues.
+  project's): say so, for https://github.com/websolutespa/scanboard/issues.

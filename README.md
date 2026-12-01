@@ -21,7 +21,7 @@ takes as long as the slowest check: Semgrep or CodeQL, a few minutes.
 **In a Node project**, as a dev dependency (no token, no registry setup):
 
 ```bash
-pnpm add -D @massimo.dipaolo/scanboard
+pnpm add -D @websolutespa/scanboard
 pnpm exec scanboard init      # config, .gitignore, suppressions file, "security" script, VS Code entries
 pnpm exec scanboard doctor    # what each check needs on this machine
 pnpm security                 # every check, one report
@@ -34,12 +34,12 @@ dev dependencies, and never shipped if the image keeps only production dependenc
 machine, through npx, pinned to a version:
 
 ```bash
-npx -y @massimo.dipaolo/scanboard@0.3.0 init     # the VS Code entries it writes use this same command
-npx -y @massimo.dipaolo/scanboard@0.3.0 doctor
-npx -y @massimo.dipaolo/scanboard@0.3.0          # every check, one report
+npx -y @websolutespa/scanboard@0.3.0 init     # the VS Code entries it writes use this same command
+npx -y @websolutespa/scanboard@0.3.0 doctor
+npx -y @websolutespa/scanboard@0.3.0          # every check, one report
 ```
 
-`npm i -g @massimo.dipaolo/scanboard` works too. Without the package in `node_modules`, `init` points the files'
+`npm i -g @websolutespa/scanboard` works too. Without the package in `node_modules`, `init` points the files'
 `$schema` to the same version on unpkg.
 
 ## Projects
@@ -128,7 +128,7 @@ doesn't undo the exposure, the key's owner must revoke and replace it. Such a fi
 
 ```json
 {
-  "$schema": "./node_modules/@massimo.dipaolo/scanboard/suppressions.schema.json",
+  "$schema": "./node_modules/@websolutespa/scanboard/suppressions.schema.json",
   "suppressions": [
     {
       "id": "codeql-1a2b3c4d",
@@ -231,7 +231,7 @@ never pushes, never weakens a check, never reads a secret.
 
 - **As a plugin** (updates with this repository): `scanboard init --plugin` declares it in the project's
   `.claude/settings.json`; then, once per machine, `claude plugin install scanboard@scanboard --scope project`. Or
-  by hand: `/plugin marketplace add massimodipaolo/scanboard`, `/plugin install scanboard@scanboard`.
+  by hand: `/plugin marketplace add websolutespa/scanboard`, `/plugin install scanboard@scanboard`.
 - **As a copy:** `scanboard init --skill` copies it to `.claude/skills/scanboard-fix/` (re-run after updating).
 
 Then `/scanboard-fix`, optionally with finding IDs, a check name or a minimum severity.

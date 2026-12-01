@@ -201,11 +201,11 @@ Settings given in the config are taken as they are, as today.
 
 ### 6. `init`, `doctor`, installing
 
-- **Installing in a repository without `package.json`:** `npx -y @massimo.dipaolo/scanboard@<version> …`, pinned, in
+- **Installing in a repository without `package.json`:** `npx -y @websolutespa/scanboard@<version> …`, pinned, in
   the VS Code entries `init` writes and in the README; `npm i -g` works too. Node 22+ is needed either way (`doctor`
   already checks it).
 - **`$schema`:** into `node_modules` when scanboard is installed in the project (as today); otherwise a versioned URL,
-  `https://unpkg.com/@massimo.dipaolo/scanboard@<version>/config.schema.json` (and the suppressions schema).
+  `https://unpkg.com/@websolutespa/scanboard@<version>/config.schema.json` (and the suppressions schema).
 - **`init`:** detects the projects and writes `projects`; the `security` script only when the root is a node project;
   VS Code entries with whichever command runs scanboard here.
 - **`doctor`:** one line per tool the configured projects need: pnpm (pnpm projects), pip-audit and uv (python projects),
@@ -380,7 +380,7 @@ Stored so that **no tool recognises them where they sit**, then assembled into a
 
 1. **Python audit:** uv for the pinned list, pip-audit to audit it, OSV for severity. No Poetry, no OSV-Scanner.
 2. **`api.osv.dev`:** called with advisory IDs only, cached for 7 days, offline-safe.
-3. **Repositories without Node:** `npx -y @massimo.dipaolo/scanboard@<version>`, pinned; a global install works too
+3. **Repositories without Node:** `npx -y @websolutespa/scanboard@<version>`, pinned; a global install works too
    but isn't what `init` writes.
 4. **npm / yarn / bun:** not audited in 0.3.0; `audit` supports pnpm only for Node, others are reported as skipped.
 5. **Sample projects:** in this repository, under `test/fixtures/`, stored as described in "Sample projects" above.
