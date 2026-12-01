@@ -7,8 +7,9 @@ import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 export const CODEQL_NOT_FOUND =
-  'CodeQL CLI not found: unzip it into a folder of its own, e.g. %LOCALAPPDATA%\\codeql-home\\codeql on Windows or ' +
-  '~/codeql-home/codeql (https://github.com/github/codeql-cli-binaries), and add that folder to the PATH or set CODEQL to the executable.';
+  'CodeQL CLI not found: install it in a folder of its own, e.g. %LOCALAPPDATA%\\codeql-home\\codeql on Windows or ' +
+  '~/.local/share/codeql-home/codeql, with the scripts in https://github.com/websolutespa/scanboard/blob/main/docs/install-codeql.md, ' +
+  'or set CODEQL to the executable.';
 
 /** $CODEQL, then the PATH, then the usual install folders. Undefined when there's none. */
 export function locateCodeql(): string | undefined {
@@ -33,8 +34,12 @@ export function locateCodeql(): string | undefined {
       return onPath;
     }
   }
-  const home = process.env.HOME && join(process.env.HOME, 'codeql-home', 'codeql', 'codeql');
-  return home && existsSync(home) ? home : undefined;
+  // where docs/install-codeql.md's script installs it, then the folder the README used to suggest
+  for (const dir of [['.local', 'share', 'codeql-home'], ['codeql-home']]) {
+    const home = process.env.HOME && join(process.env.HOME, ...dir, 'codeql', 'codeql');
+    if (home && existsSync(home)) return home;
+  }
+  return undefined;
 }
 
 /**

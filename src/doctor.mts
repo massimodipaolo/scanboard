@@ -20,7 +20,8 @@ import {
 
 type Check = (typeof ALL_CHECKS)[number];
 
-type Level = 'ok' | 'warn' | 'fail';
+// note: worth reading, but nothing is missing (not counted, doesn't change the exit code)
+type Level = 'ok' | 'note' | 'warn' | 'fail';
 const lines: { level: Level; what: string; detail: string }[] = [];
 const add = (level: Level, what: string, detail: string) => lines.push({ level, what, detail });
 const run = (cmd: string, args: string[]) => {
@@ -121,7 +122,8 @@ if (docker.ok && uses('scout')) {
     'docker scout',
     scout.ok
       ? firstLine(scout.out.replace(/^.*?version:?\s*/is, 'version '))
-      : 'plugin missing: the scout check is skipped (it comes with Docker Desktop)',
+      : 'plugin missing: the scout check is skipped (it comes with Docker Desktop; without it: ' +
+          'https://github.com/websolutespa/scanboard/blob/main/docs/install-docker-scout.md)',
   );
 }
 if (project) {
@@ -174,12 +176,19 @@ else {
     crowded ? crowdedAdvice(crowded) : v.ok ? `${v.out} (${cli})` : `${cli} doesn't start: ${firstLine(v.err)}`,
   );
 }
+// CodeQL's terms, whenever the check would run here: scanboard can't tell whether this code may be analyzed
+if (uses('codeql') && codeqlLanguagesHere.length)
+  add(
+    'note',
+    'codeql licence',
+    `free only for code under an OSI-approved licence; client, company or private code needs GitHub Code Security, else take codeql out of "checks" (codeql --license)`,
+  );
 
 // ---------- report
-const icon: Record<Level, string> = { ok: '✔', warn: '⚠', fail: '✖' };
+const icon: Record<Level, string> = { ok: '✔', note: 'ℹ', warn: '⚠', fail: '✖' };
 const width = Math.max(...lines.map((l) => l.what.length));
 for (const l of lines) console.log(`${icon[l.level]} ${l.what.padEnd(width)}  ${l.detail}`);
-const missing = lines.filter((l) => l.level !== 'ok').length;
+const missing = lines.filter((l) => l.level === 'warn' || l.level === 'fail').length;
 console.log(
   missing
     ? `\n${missing} thing(s) to look at: the checks that need them are skipped until then.`

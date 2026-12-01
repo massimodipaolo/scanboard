@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1
+
+### Changed
+
+- `scanboard doctor` notes CodeQL's licence terms whenever the `codeql` check would run: free only for code under an
+  OSI-approved licence, anything else needs GitHub Code Security. The note doesn't change the exit code.
+- README: CodeQL's terms spelled out (OSI-licensed code only, automated runs only on GitHub.com, per user).
+- `docs/install-codeql.md`: scripts that install or upgrade the CodeQL CLI in a folder of its own, for Windows
+  (PowerShell) and Linux or macOS (bash), shipped in the package; "CodeQL CLI not found" points to it. On Linux and
+  macOS, scanboard also looks for the CLI in `~/.local/share/codeql-home/codeql`, where the script installs it.
+- `docs/install-docker-scout.md`: the same for the Docker Scout plugin, for Docker Engine without Docker Desktop or a
+  newer plugin than Docker Desktop's, shipped in the package; `doctor` points to it when the plugin is missing.
+- README: why the npx commands are pinned to a version, and `@latest` for a quick try. A test keeps that version equal
+  to `package.json`'s, and checks that every doc the README links to is in the package.
+
 ## 0.3.0
 
 Python and .NET projects, and repositories that mix them with Node ones. Nothing changes for a Node project: same

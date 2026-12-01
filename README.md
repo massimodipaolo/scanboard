@@ -34,10 +34,13 @@ dev dependencies, and never shipped if the image keeps only production dependenc
 machine, through npx, pinned to a version:
 
 ```bash
-npx -y @websolutespa/scanboard@0.3.0 init     # the VS Code entries it writes use this same command
-npx -y @websolutespa/scanboard@0.3.0 doctor
-npx -y @websolutespa/scanboard@0.3.0          # every check, one report
+npx -y @websolutespa/scanboard@0.3.1 init     # the VS Code entries it writes use this same command
+npx -y @websolutespa/scanboard@0.3.1 doctor
+npx -y @websolutespa/scanboard@0.3.1          # every check, one report
 ```
+
+`@latest` works for a quick try. Pinning keeps everyone on the same version and runs a new release only when you
+choose to, after reading its changelog: `npx -y` runs whatever it downloads, without asking.
 
 `npm i -g @websolutespa/scanboard` works too. Without the package in `node_modules`, `init` points the files'
 `$schema` to the same version on unpkg.
@@ -220,8 +223,10 @@ A typo is an error, not a silent default: an unknown setting stops every command
   class's method is analyzed. Keep endpoints in classes for CodeQL to see them.
 
   **Install the CodeQL CLI in a folder of its own**, e.g. `%LOCALAPPDATA%\codeql-home\codeql\` or
-  `~/codeql-home/codeql/`. On every command, CodeQL searches all the folders next to its own for query packs,
-  recursively: unzipped straight into `%LOCALAPPDATA%`, a 1-minute scan took 28. `doctor` and the scan warn about it.
+  `~/.local/share/codeql-home/codeql/`. On every command, CodeQL searches all the folders next to its own for query
+  packs, recursively: unzipped straight into `%LOCALAPPDATA%`, a 1-minute scan took 28. `doctor` and the scan warn
+  about it. [docs/install-codeql.md](docs/install-codeql.md) has install and upgrade scripts for Windows, Linux and
+  macOS that do this.
 
 ## The skill: scanboard-fix
 
@@ -247,10 +252,17 @@ Then `/scanboard-fix`, optionally with finding IDs, a check name or a minimum se
 | Docker         | scout, semgrep, image scans | Docker Desktop needs a paid subscription for commercial use in larger companies; check yours covers Scout |
 | gitleaks       | secrets                     | MIT                                                                                                       |
 | Semgrep        | semgrep                     | CLI and community registry rules free; Pro rules and engine paid                                          |
-| CodeQL CLI     | codeql                      | free on open-source code; **private code needs GitHub Code Security** (formerly Advanced Security)        |
+| CodeQL CLI     | codeql                      | free only for open-source code; **anything else needs GitHub Code Security** (see below)                  |
 
-Without a tool, its check (or that project's audit) is skipped, and `doctor` says what's missing. Without a CodeQL
-licence for a private codebase, leave it out: `"checks": ["audit", "scout", "secrets", "semgrep"]`.
+Without a tool, its check (or that project's audit) is skipped, and `doctor` says what's missing. To install or upgrade
+the CodeQL CLI: [docs/install-codeql.md](docs/install-codeql.md); Docker Scout, without Docker Desktop or newer than
+its: [docs/install-docker-scout.md](docs/install-docker-scout.md).
+
+**CodeQL's terms** (`codeql --license`) are between you and GitHub; scanboard doesn't ship CodeQL. Without a GitHub
+Code Security licence (formerly Advanced Security), CodeQL may only analyze code released under an OSI-approved licence
+(a public repository with no licence isn't), and automated runs (CI, CD, schedules) only of such code hosted on
+GitHub.com. It's licensed per user. For client, company or private code without that licence, leave it out:
+`"checks": ["audit", "scout", "secrets", "semgrep"]`. `doctor` reminds you whenever `codeql` is in the checks.
 
 ## Developing scanboard
 
