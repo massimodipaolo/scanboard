@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.2
+
+### Fixed
+
+- CodeQL report: a code snippet is read from disk only inside the repository. The path came from the SARIF file
+  unchecked, so a `../` or absolute path would have shown a file outside it (flagged by Socket's analysis of 0.3.1).
+
+### Changed
+
+- README: npm, Socket, Node and licence badges; a "What leaves your machine" section, check by check.
+
 ## 0.3.1
 
 ### Changed

@@ -3,7 +3,7 @@
  * HTML page). Used by scripts/codeql.mts; not meant to be run directly.
  */
 import { closeSync, fstatSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, extname, join, relative } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export type ReportFormat = 'md' | 'html';
 export const REPORT_FORMATS: readonly ReportFormat[] = ['md', 'html'];
@@ -134,12 +134,23 @@ function snippetOf(root: string, p: SarifPhysical | undefined, loc: Loc | undefi
   if (ctx?.snippet?.text && ctx.startLine) {
     return { startLine: ctx.startLine, lines: ctx.snippet.text.replace(/\r?\n$/, '').split(/\r?\n/), from, to };
   }
-  const file = readWithMtime(join(root, loc.file));
+  const path = insideRoot(root, loc.file);
+  const file = path === undefined ? undefined : readWithMtime(path);
   if (!file) return undefined;
   const all = file.text.split(/\r?\n/);
   const startLine = Math.max(1, from - 2);
   const end = Math.min(all.length, to + 2, from + 30); // a multi-line region is cut after 30 lines
   return { startLine, lines: all.slice(startLine - 1, end), from, to, stale: file.mtimeMs > scanTime };
+}
+
+/**
+ * A SARIF file path resolved against the repository root, or undefined when it leaves the root (`../`, an absolute
+ * path): the path comes from the SARIF file, and a snippet must never show a file outside the repository.
+ */
+export function insideRoot(root: string, file: string): string | undefined {
+  const path = resolve(root, file);
+  const rel = relative(resolve(root), path);
+  return rel === '' || rel.split(sep)[0] === '..' || isAbsolute(rel) ? undefined : path;
 }
 
 const isMissing = (e: unknown) => ['ENOENT', 'EISDIR'].includes((e as NodeJS.ErrnoException).code ?? '');

@@ -1,5 +1,10 @@
 # scanboard
 
+[![npm](https://img.shields.io/npm/v/@websolutespa/scanboard)](https://www.npmjs.com/package/@websolutespa/scanboard)
+[![Socket](https://badge.socket.dev/npm/package/@websolutespa/scanboard)](https://socket.dev/npm/package/@websolutespa/scanboard)
+[![node](https://img.shields.io/node/v/@websolutespa/scanboard)](#requirements-and-licences)
+[![MIT](https://img.shields.io/npm/l/@websolutespa/scanboard)](LICENSE)
+
 On-demand security checks for **Node (pnpm), Python and .NET** projects, and repositories that mix them, with or
 without Docker: five scanners in parallel, **one board** of every open finding, most urgent first, each with its
 fix. A Claude Code skill (`scanboard-fix`) then turns the findings into tested fixes, justified suppressions or
@@ -34,9 +39,9 @@ dev dependencies, and never shipped if the image keeps only production dependenc
 machine, through npx, pinned to a version:
 
 ```bash
-npx -y @websolutespa/scanboard@0.3.1 init     # the VS Code entries it writes use this same command
-npx -y @websolutespa/scanboard@0.3.1 doctor
-npx -y @websolutespa/scanboard@0.3.1          # every check, one report
+npx -y @websolutespa/scanboard@0.3.2 init     # the VS Code entries it writes use this same command
+npx -y @websolutespa/scanboard@0.3.2 doctor
+npx -y @websolutespa/scanboard@0.3.2          # every check, one report
 ```
 
 `@latest` works for a quick try. Pinning keeps everyone on the same version and runs a new release only when you
@@ -240,6 +245,26 @@ never pushes, never weakens a check, never reads a secret.
 - **As a copy:** `scanboard init --skill` copies it to `.claude/skills/scanboard-fix/` (re-run after updating).
 
 Then `/scanboard-fix`, optionally with finding IDs, a check name or a minimum severity.
+
+## What leaves your machine
+
+scanboard has no telemetry, and the source code never leaves the machine: the scans run locally. What the checks send
+is package names and versions, advisory IDs, and Scout's package identifiers.
+
+| Check                   | Sends                                                                                                                                                                               | To                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `audit`, node           | each dependency's name and version (`pnpm audit`)                                                                                                                                   | the npm registry pnpm uses                              |
+| `audit`, python         | package names and versions (uv resolving requirements files or `pyproject.toml`; pip-audit's vulnerability lookup)                                                                  | PyPI, or the index uv is configured with                |
+| `audit`, dotnet         | package names and versions (`dotnet restore`, `dotnet list package --vulnerable`); .NET's telemetry off                                                                             | the NuGet feeds the projects use                        |
+| `audit`, python, dotnet | advisory IDs only, never a package list, to fill in severities and fixed versions (cached 7 days)                                                                                   | [OSV](https://osv.dev)                                  |
+| `scout`                 | the image's package identifiers (PURLs) and layer digests, not the image; Docker [doesn't keep them](https://docs.docker.com/scout/deep-dive/data-handling/) after a local analysis | Docker Scout                                            |
+| `secrets`               | nothing: gitleaks reads the git history, the working tree and an export of the image locally                                                                                        |                                                         |
+| `semgrep`               | the rulesets' names, to download them (and the sign-in, with `SEMGREP_APP_TOKEN`); `semgrep scan` uploads no code and no results, and its metrics are off                           | semgrep.dev; Docker Hub for the `semgrep/semgrep` image |
+| `codeql`                | nothing about the code: the query packs are downloaded                                                                                                                              | GitHub's container registry (ghcr.io)                   |
+
+Also: npx downloads scanboard from npm; `--build` pulls the Dockerfile's base images (`docker build --pull`); without
+the package in `node_modules`, `init` points the files' `$schema` to unpkg, which your editor fetches. The report is
+written locally, and the HTML report loads nothing from the network.
 
 ## Requirements and licences
 
