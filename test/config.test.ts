@@ -77,7 +77,9 @@ describe('scanboard.config.json', () => {
   });
 
   it('image name from the folder: lowercase, only what Docker accepts', () => {
-    expect(defaultImageName('C:\\work\\My Shop_2026')).toBe('my-shop_2026:local');
+    expect(defaultImageName('/work/My Shop_2026')).toBe('my-shop_2026:local');
+    // a backslash separates folders only on Windows (elsewhere it's a character of the name)
+    if (process.platform === 'win32') expect(defaultImageName('C:\\work\\My Shop_2026')).toBe('my-shop_2026:local');
     expect(defaultImageName('/home/me/ollama-bench')).toBe('ollama-bench:local');
     expect(defaultImageName('/x/.hidden')).toBe('hidden:local');
   });
