@@ -1,0 +1,207 @@
+/**
+ * Runs compared (src/changes.mts), and how the reports show it (findings.mts, report-html.mts): new and fixed since a
+ * check's previous run, partial runs, the baseline and the exit code, SARIF (src/sarif.mts).
+ */
+import { describe, expect, it } from 'vitest';
+import { compareRuns, countedForExit, knownFromResult, saveBaseline, type Baseline } from '../src/changes.mjs';
+import {
+  applySuppressions,
+  newIds,
+  renderReport,
+  type CheckResult,
+  type SecurityFinding,
+  type SuppressionCheck,
+} from '../src/findings.mjs';
+import { renderHtmlReport } from '../src/report-html.mjs';
+import { toSarif } from '../src/sarif.mjs';
+
+const finding = (id: string, o: Partial<SecurityFinding> = {}): SecurityFinding => ({
+  id,
+  check: 'audit',
+  severity: 'high',
+  area: 'prod-dependency',
+  rule: `GHSA-${id}`,
+  title: `Problem ${id}`,
+  location: `pkg-${id}@1.0.0`,
+  fix: 'Upgrade it.',
+  ...o,
+});
+const result = (findings: SecurityFinding[], o: Partial<CheckResult> = {}): CheckResult => ({
+  check: 'audit',
+  status: findings.length ? 'findings' : 'clean',
+  target: 'dependencies in package-lock.json',
+  ranAt: 2_000,
+  commit: 'bbb',
+  ms: 10,
+  findings,
+  ...o,
+});
+const earlier = result([finding('a'), finding('b')], { ranAt: 1_000, commit: 'aaa' });
+
+describe('runs compared', () => {
+  it('new and fixed since the previous run, which becomes the next reference', () => {
+    const { changes, known } = compareRuns(knownFromResult(earlier), result([finding('b'), finding('c')]));
+    expect(changes).toMatchObject({ since: { ranAt: 1_000, commit: 'aaa' }, new: ['c'], fixed: [{ id: 'a', title: 'Problem a' }] });
+    expect(known?.findings.map((f) => f.id)).toEqual(['b', 'c']);
+    expect(known).toMatchObject({ ranAt: 2_000, commit: 'bbb' });
+  });
+
+  it("a check's first run compares nothing", () => {
+    const { changes, known } = compareRuns(undefined, result([finding('a')]));
+    expect(changes).toBeUndefined();
+    expect(known?.findings).toHaveLength(1);
+  });
+
+  it('a failed or skipped run changes nothing; only a complete result seeds the first comparison', () => {
+    const known = knownFromResult(earlier);
+    expect(compareRuns(known, result([], { status: 'error', reason: 'npm not found' }))).toEqual({ known });
+    expect(knownFromResult(result([], { status: 'skipped', reason: 'Docker is not running' }))).toBeUndefined();
+    expect(knownFromResult(result([finding('a')], { reason: 'python worker: uv not found' }))).toBeUndefined();
+  });
+
+  it("a partial run: new ones, but nothing called fixed; the missing project's findings stay known", () => {
+    const partial = result([finding('c')], { reason: 'python worker: uv not found' });
+    const { changes, known } = compareRuns(knownFromResult(earlier), partial);
+    expect(changes).toMatchObject({ new: ['c'], fixed: undefined });
+    expect(known?.findings.map((f) => f.id).sort()).toEqual(['a', 'b', 'c']);
+    // back to complete: a and b weren't new again, a fix shows as such
+    const next = compareRuns(known, result([finding('b'), finding('c')], { ranAt: 3_000 }));
+    expect(next.changes).toMatchObject({ new: [], fixed: [{ id: 'a' }] });
+  });
+});
+
+describe('the baseline and the exit code', () => {
+  const open = [finding('a', { severity: 'critical' }), finding('b', { severity: 'medium' }), finding('c', { severity: 'note' })];
+
+  it('by default every open finding counts, as before', () => {
+    expect(countedForExit(open, { failOn: 'note' })).toHaveLength(3);
+    expect(countedForExit([], { failOn: 'note' })).toHaveLength(0);
+  });
+
+  it('--fail-on: that severity or above', () => {
+    expect(countedForExit(open, { failOn: 'high' }).map((f) => f.id)).toEqual(['a']);
+    expect(countedForExit(open, { failOn: 'medium' }).map((f) => f.id)).toEqual(['a', 'b']);
+  });
+
+  it('--baseline: only what it lacks; a check it has no entry for counts in full; none saved yet: all count', () => {
+    const { baseline, saved } = saveBaseline(
+      undefined,
+      { audit: result([finding('a'), finding('b')]) },
+      { savedAt: '2026-12-02T10:00:00Z' },
+    );
+    expect(saved).toEqual(['audit']);
+    expect(countedForExit(open, { failOn: 'note', baseline }).map((f) => f.id)).toEqual(['c']);
+    expect(countedForExit([finding('x', { check: 'semgrep' })], { failOn: 'note', baseline })).toHaveLength(1);
+    expect(countedForExit(open, { failOn: 'note', baseline: { savedAt: '', checks: {} } })).toHaveLength(3);
+    // with --fail-on too: the backlog's critical doesn't count, a new medium is below the line
+    expect(countedForExit(open, { failOn: 'high', baseline })).toHaveLength(0);
+  });
+
+  it('saving: complete results replace their entry, partial ones add to it, failed ones keep it', () => {
+    const before: Baseline = { savedAt: 'x', checks: { audit: { ranAt: 1, ids: ['a', 'b'] }, codeql: { ranAt: 1, ids: ['q'] } } };
+    const r = saveBaseline(
+      before,
+      {
+        audit: result([finding('c')], { reason: 'python worker: uv not found' }),
+        codeql: result([], { check: 'codeql', status: 'error', reason: 'CodeQL failed' }),
+        semgrep: result([finding('s', { check: 'semgrep' })], { check: 'semgrep' }),
+      },
+      { savedAt: 'y', commit: 'ccc' },
+    );
+    expect(r.saved).toEqual(['audit', 'semgrep']);
+    expect(r.baseline).toMatchObject({ savedAt: 'y', commit: 'ccc' });
+    expect(r.baseline.checks.audit?.ids.sort()).toEqual(['a', 'b', 'c']);
+    expect(r.baseline.checks.codeql?.ids).toEqual(['q']);
+    expect(r.baseline.checks.semgrep?.ids).toEqual(['s']);
+  });
+});
+
+describe('reports', () => {
+  const now = result([finding('b'), finding('c')]);
+  now.changes = compareRuns(knownFromResult(earlier), now).changes;
+  const results = { audit: now };
+  const s = applySuppressions(now.findings, [], '2026-12-02', new Set(['audit']));
+  const ctx = { generatedAt: 3_000, rootFromReport: '../..', checks: ['audit'] as const };
+
+  it('the IDs new since the previous run', () => {
+    expect([...newIds(results)]).toEqual(['c']);
+  });
+
+  it('Markdown: new marked, the change in the checks table, a Fixed section', () => {
+    const md = renderReport(results, s, ctx);
+    expect(md).toContain('## Open findings (2, 1 new)');
+    expect(md).toMatch(/\[c\]\(#c\) 🆕/);
+    expect(md).not.toMatch(/\[b\]\(#b\) 🆕/);
+    expect(md).toMatch(/1 new · 1 fixed since .* \(aaa\)/);
+    expect(md).toContain('## Fixed since the previous run (1)');
+    expect(md).toMatch(/\| a \| .* \| Problem a \|/);
+  });
+
+  it('HTML: a new badge and its filter, the Fixed table', () => {
+    const page = renderHtmlReport(results, s, { ...ctx, root: '/repo' });
+    expect(page).toMatch(/id="c"[^>]*data-new="new"/);
+    expect(page).toMatch(/id="b"[^>]*data-new="seen"/);
+    expect(page).toContain('data-filter="new"');
+    expect(page).toContain('Fixed since the previous run');
+    expect(page).toMatch(/<code>a<\/code>/);
+  });
+
+  it('first run: no marks, no filter, no Fixed section', () => {
+    const first = { audit: result([finding('b')]) };
+    const s1 = applySuppressions(first.audit.findings, [], '2026-12-02', new Set(['audit']));
+    expect(renderReport(first, s1, ctx)).not.toMatch(/🆕|Fixed since/);
+    expect(renderHtmlReport(first, s1, { ...ctx, root: '/repo' })).not.toMatch(/data-filter="new"|Fixed since/);
+  });
+});
+
+describe('SARIF', () => {
+  const code = finding('codeql-1', {
+    check: 'codeql',
+    rule: 'js/xss',
+    severity: 'high',
+    score: 7.8,
+    area: 'app',
+    file: 'src\\app.ts',
+    line: 12,
+    url: 'https://codeql.github.com/codeql-query-help/javascript/js-xss/',
+  });
+  const dep = finding('audit-1', { severity: 'medium', package: { name: 'qs', version: '6.7.0', ecosystem: 'npm', fixedIn: '6.7.3' } });
+  const muted = finding('audit-2', { rule: 'GHSA-other', severity: 'low' });
+  const s: SuppressionCheck = {
+    open: [code, dep],
+    suppressed: [{ finding: muted, suppression: { id: 'audit-2', reason: 'Only reachable from our own admin scripts.' } }],
+    unused: [],
+    expired: [],
+    invalid: [],
+  };
+  const log = toSarif(s, '0.5.0');
+  const run = log.runs[0];
+
+  it('one run, one rule per rule ID, GitHub severities from the score or the severity', () => {
+    expect(log.version).toBe('2.1.0');
+    expect(run.tool.driver).toMatchObject({ name: 'scanboard', version: '0.5.0' });
+    expect(run.tool.driver.rules.map((r) => r.id)).toEqual(['js/xss', 'GHSA-audit-1', 'GHSA-other']);
+    expect(run.tool.driver.rules[0]).toMatchObject({
+      helpUri: 'https://codeql.github.com/codeql-query-help/javascript/js-xss/',
+      properties: { 'security-severity': '7.8', tags: ['security', 'codeql'] },
+    });
+    expect(run.tool.driver.rules[1].properties['security-severity']).toBe('5.5');
+  });
+
+  it('results: level, location with forward slashes, the ID as fingerprint, suppressions with their reason', () => {
+    const [xss, qs, other] = run.results;
+    expect(xss).toMatchObject({
+      ruleId: 'js/xss',
+      ruleIndex: 0,
+      level: 'error',
+      partialFingerprints: { 'scanboard/v1': 'codeql-1' },
+      locations: [{ physicalLocation: { artifactLocation: { uri: 'src/app.ts', uriBaseId: '%SRCROOT%' }, region: { startLine: 12 } } }],
+    });
+    expect(qs).toMatchObject({ level: 'warning', locations: undefined, properties: { package: { name: 'qs', fixedIn: '6.7.3' } } });
+    expect(qs.message.text).toContain('Fix: Upgrade it.');
+    expect(other).toMatchObject({
+      level: 'note',
+      suppressions: [{ kind: 'external', status: 'accepted', justification: 'Only reachable from our own admin scripts.' }],
+    });
+  });
+});

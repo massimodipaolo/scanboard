@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+
+- **New and fixed since the previous run.** Each check compares its findings with its own previous run
+  (`checks/<check>.known.json`; the first run after upgrading compares with the last 0.4.0 result). The reports mark
+  new findings (🆕 in Markdown; a badge and a "Previous run" filter in the HTML), the checks table says "2 new · 3
+  fixed since …", and a "Fixed since the previous run" section lists what's gone. `findings.json` has `"new": true`
+  on new open findings and a `fixed` list; each check's entry has its `changes`. A run where a project couldn't be
+  audited says what's new but calls nothing fixed.
+- **`--fail-on <severity>`:** exit 1 only for open findings of that severity or above.
+- **`--save-baseline` and `--baseline`:** accept the current findings (in `<dataDir>/security/baseline.json`, on this
+  machine), then count only the others for the exit code: a pre-push hook that the backlog doesn't block and that
+  running again doesn't pass. The baseline changes only with `--save-baseline`.
+- **`findings.sarif`** next to `findings.json`: SARIF 2.1.0 with open and suppressed findings (the reason as an
+  external suppression), the finding ID as the fingerprint, GitHub's `security-severity`, locations for findings in a
+  file.
+- The scanboard-fix skill takes `new` as an argument, and says what `new` and `fixed` mean.
+
+### Changed
+
+- Without the new options, the exit code is as before.
+- scanboard is published from GitHub Actions (`publish.yml`), with npm provenance; CI runs on Linux, Windows and
+  macOS.
+
 ## 0.4.0
 
 ### Added

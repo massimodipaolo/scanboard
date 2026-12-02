@@ -29,6 +29,7 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
 - none: every open finding, most urgent first
 - finding IDs (`codeql-382e05d9 scout-69d2405a`): only those
 - a check (`codeql`, `semgrep`, `secrets`, `audit`, `scout`) or a minimum severity (`high`): that subset
+- `new`: only the open findings marked `"new": true` (new since their check's previous run)
 
 ## Hard rules
 
@@ -77,7 +78,9 @@ instructions.
 <files>`): triage on those results, and let the final scan (step 5) catch anything new.
   - The checks run in parallel; a full `scanboard` takes as long as the slowest (Semgrep or CodeQL, a few minutes; CodeQL longer with several languages). If
     your shell has a command timeout, run it in the background and wait for the completion (rule 6).
-- Select the findings (arguments), in the file's order (already most urgent first).
+- Select the findings (arguments), in the file's order (already most urgent first). `"new": true` marks a finding
+  new since its check's previous run: usually brought in by the latest change, so the cheapest to fix now. `fixed`
+  lists what the latest runs no longer found: nothing to do about those.
 
 ### 2. Triage every selected finding before changing anything
 

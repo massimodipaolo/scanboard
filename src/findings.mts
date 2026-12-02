@@ -73,6 +73,28 @@ export interface CheckResult {
   /** the tool's own report, relative to the repository root */
   report?: string;
   findings: SecurityFinding[];
+  /** compared with what this check found before (src/changes.mts); none on its first run or when it failed */
+  changes?: Changes;
+}
+
+/** What a finding was, kept to tell later runs what was fixed. */
+export type FindingBrief = Pick<SecurityFinding, 'id' | 'check' | 'severity' | 'area' | 'title' | 'location'>;
+
+/** A check's findings at a run: the previous one, compared with the next (checks/<check>.known.json). */
+export interface KnownFindings {
+  ranAt: number;
+  commit?: string;
+  dirty?: boolean;
+  findings: FindingBrief[];
+}
+
+/** New and fixed findings, compared with the check's previous successful run. */
+export interface Changes {
+  since: { ranAt: number; commit?: string; dirty?: boolean };
+  /** IDs found now and not then */
+  new: string[];
+  /** found then and not now; undefined when this run was partial (a project not audited), so nothing can be called fixed */
+  fixed?: FindingBrief[];
 }
 
 export interface Suppression {
@@ -683,6 +705,25 @@ export function applySuppressions(
   return result;
 }
 
+// ---------- new and fixed since each check's previous run (compared in changes.mts)
+
+/** The IDs new since each check's previous run, across these results. */
+export function newIds(results: Partial<Record<Check, CheckResult>>): Set<string> {
+  return new Set(Object.values(results).flatMap((r) => r.changes?.new ?? []));
+}
+
+/** What each check fixed since its previous run, with when that was. */
+export function fixedSince(results: Partial<Record<Check, CheckResult>>): { finding: FindingBrief; since: Changes['since'] }[] {
+  return CHECKS.flatMap((c) => (results[c]?.changes?.fixed ?? []).map((finding) => ({ finding, since: results[c]!.changes!.since })));
+}
+
+/** "2 new · 3 fixed since 02/12/2026, 15:10 (4ae2715)", or nothing on a check's first run. */
+export function changesLine(c: Changes | undefined): string {
+  if (!c) return '';
+  const parts = [`${c.new.length} new`, c.fixed ? `${c.fixed.length} fixed` : 'fixed unknown (a partial run)'];
+  return `${parts.join(' · ')} since ${new Date(c.since.ranAt).toLocaleString('en-GB')}${c.since.commit ? ` (${c.since.commit}${c.since.dirty ? '+' : ''})` : ''}`;
+}
+
 // ---------- ordering
 
 const AREA_RANK: Area[] = ['app', 'prod-dependency', 'image', 'git-history', 'config', 'scripts', 'dev-dependency', 'tests'];
@@ -749,8 +790,9 @@ function checkStatus(r: CheckResult | undefined, open: number): string {
   const result = r.findings.length
     ? `❌ ${open} open${open < r.findings.length ? ` (${r.findings.length - open} suppressed)` : ''}`
     : '✅ clean';
+  const changes = r.changes ? `<br>${mdEscape(changesLine(r.changes))}` : '';
   // a partial result: what couldn't be checked (one project of several)
-  return r.reason ? `${result}<br>⚠️ ${mdEscape(r.reason)}` : result;
+  return `${result}${changes}${r.reason ? `<br>⚠️ ${mdEscape(r.reason)}` : ''}`;
 }
 
 export function renderReport(results: Partial<Record<Check, CheckResult>>, s: SuppressionCheck, ctx: ReportContext): string {
@@ -782,7 +824,10 @@ export function renderReport(results: Partial<Record<Check, CheckResult>>, s: Su
   }
   md.push('', 'A ⚠️ next to the commit: that check ran on another state of the code than the current one. Re-run it before relying on it.');
 
-  md.push('', `## Open findings (${s.open.length})`, '');
+  const fresh = newIds(results);
+  const freshOpen = s.open.filter((f) => fresh.has(f.id)).length;
+  md.push('', `## Open findings (${s.open.length}${freshOpen ? `, ${freshOpen} new` : ''})`, '');
+  if (freshOpen) md.push("🆕 marks a finding new since its check's previous run.", '');
   if (!s.open.length) md.push('None.');
   else {
     const bySeverity = SEVERITIES.map((sev) => `${SEVERITY_ICON[sev]} ${s.open.filter((f) => f.severity === sev).length} ${sev}`).join(
@@ -795,11 +840,11 @@ export function renderReport(results: Partial<Record<Check, CheckResult>>, s: Su
     md.push('| ID | Severity | Check | Area | Issue | Where |', '|---|---|---|---|---|---|');
     for (const f of s.open)
       md.push(
-        `| [${f.id}](#${f.id}) | ${SEVERITY_ICON[f.severity]} ${f.severity}${f.score !== undefined ? ` ${f.score.toFixed(1)}` : ''} | ${CHECK_LABEL[f.check]} | ${f.area} | ${mdEscape(f.title)} | ${whereMd(f, ctx)} |`,
+        `| [${f.id}](#${f.id})${fresh.has(f.id) ? ' 🆕' : ''} | ${SEVERITY_ICON[f.severity]} ${f.severity}${f.score !== undefined ? ` ${f.score.toFixed(1)}` : ''} | ${CHECK_LABEL[f.check]} | ${f.area} | ${mdEscape(f.title)} | ${whereMd(f, ctx)} |`,
       );
     md.push('', '### Details');
     for (const f of s.open) {
-      md.push('', `#### ${f.id}`, '');
+      md.push('', `#### ${f.id}${fresh.has(f.id) ? ' 🆕' : ''}`, '');
       md.push(`- **${mdEscape(f.title)}** (${code(f.rule)}, ${CHECK_LABEL[f.check]})`);
       md.push(`- **Where:** ${whereMd(f, ctx)} · area ${f.area}`);
       if (f.package)
@@ -810,6 +855,16 @@ export function renderReport(results: Partial<Record<Check, CheckResult>>, s: Su
       md.push(`- **Fix:** ${mdEscape(f.fix)}`);
       if (f.url) md.push(`- **More:** ${f.url}`);
     }
+  }
+
+  const fixed = fixedSince(results);
+  if (fixed.length) {
+    md.push('', `## Fixed since the previous run (${fixed.length})`, '', "Found by the check's previous run, gone now:", '');
+    md.push('| ID | Severity | Check | Issue | Where | Previous run |', '|---|---|---|---|---|---|');
+    for (const { finding: f, since } of fixed)
+      md.push(
+        `| ${f.id} | ${SEVERITY_ICON[f.severity]} ${f.severity} | ${CHECK_LABEL[f.check]} | ${mdEscape(f.title)} | ${code(f.location)} | ${date(since.ranAt)}${since.commit ? ` (${since.commit}${since.dirty ? '+' : ''})` : ''} |`,
+      );
   }
 
   if (s.suppressed.length) {

@@ -43,9 +43,9 @@ dev dependencies, and never shipped if the image keeps only production dependenc
 machine, through npx, pinned to a version:
 
 ```bash
-npx -y @websolutespa/scanboard@0.4.0 init     # the VS Code entries it writes use this same command
-npx -y @websolutespa/scanboard@0.4.0 doctor
-npx -y @websolutespa/scanboard@0.4.0          # every check, one report
+npx -y @websolutespa/scanboard@0.5.0 init     # the VS Code entries it writes use this same command
+npx -y @websolutespa/scanboard@0.5.0 doctor
+npx -y @websolutespa/scanboard@0.5.0          # every check, one report
 ```
 
 `@latest` works for a quick try. Pinning keeps everyone on the same version and runs a new release only when you
@@ -87,6 +87,9 @@ scanboard audit scout         # some checks; the others keep their last result i
 scanboard --build             # rebuild the image first (scout and the image secret scan read it)
 scanboard --report-only       # no scan: rewrite the report (after editing scanboard.suppressions.json)
 scanboard --open              # then open report.html in the browser (with a scan or --report-only)
+scanboard --fail-on high      # exit 1 only for open findings of that severity or above
+scanboard --save-baseline     # accept the current findings (at the end of a scan, or with --report-only)
+scanboard --baseline          # exit 1 only for open findings not in the baseline
 scanboard tool codeql …       # one scanner on its own, with its options (--help): gitleaks, semgrep, codeql
 scanboard tool codeql --language python   # one CodeQL language: javascript, python, csharp
 scanboard init [--plugin | --skill]
@@ -96,14 +99,25 @@ scanboard doctor
 With `init`'s script, `pnpm security <check> …` is the same as `scanboard <check> …` (with npm, `npx scanboard <check> …`:
 `npm run security --build` would take `--build` as npm's own setting).
 
-**Exit code:** `0` no open findings · `1` open findings · `2` a check that was asked for failed or was already
-running, the build failed, or a usage error. When running everything, a check whose tool is missing (no Docker, no
+**Exit code:** `0` no open findings · `1` open findings (with `--fail-on` and `--baseline`: those they count) · `2` a
+check that was asked for failed or was already running, the build failed, or a usage error. When running everything, a check whose tool is missing (no Docker, no
 CodeQL CLI) is skipped; naming it makes that an error. A project that can't be audited (a missing tool, a failed
 restore) doesn't fail `audit`: the others' findings are reported, and the problem shows next to the check's result.
 
+**Before a push** (a git hook, or by hand), so the backlog doesn't block but nothing new gets in:
+
+```bash
+scanboard --report-only --save-baseline       # once, and whenever the team accepts the current findings
+scanboard audit secrets --baseline --fail-on high
+```
+
+`--baseline` compares with `<dataDir>/security/baseline.json`, which changes only with `--save-baseline` (a check
+that wasn't run keeps its entry). It's on this machine, not committed. Without a baseline yet, every open finding
+counts.
+
 ## The report
 
-In `<dataDir>/security/` (default `.scanboard/security/`), three views of the same results:
+In `<dataDir>/security/` (default `.scanboard/security/`), four views of the same results:
 
 - **`report.html`**, to read in a browser (`--open`): filters by severity, check, area and text, kept in the URL; each
   finding's details folded under it; file links that open VS Code at the line; a button that copies a suppression
@@ -112,6 +126,9 @@ In `<dataDir>/security/` (default `.scanboard/security/`), three views of the sa
   always shown as text.
 - **`report.md`**, the same in Markdown: the VS Code preview, a terminal, or a pull request.
 - **`findings.json`**, for scripts and the skill.
+- **`findings.sarif`**, SARIF 2.1.0 for GitHub code scanning or a SARIF viewer: open and suppressed findings (with
+  the reason), the finding ID as the fingerprint. Findings with a file have a location; dependency and image findings
+  don't, and GitHub shows only results with one.
 
 All three cover the checks in `checks`, plus any named on the command line or still running (a check taken out
 of `checks` leaves the report; its last result is kept). They have:
@@ -123,6 +140,10 @@ of `checks` leaves the report; its last result is kept). They have:
   running app exposes before dev tooling: `app`, `prod-dependency`, `image`, `git-history`, `config`, `scripts`,
   `dev-dependency`, `tests`), then by score. Each has its location (a link when it's in the working tree), details,
   and the fix.
+- **New and fixed:** each check compares its findings with its own previous run. New ones are marked (🆕, and a
+  filter in the HTML), the checks table says "2 new · 3 fixed since …", and what's gone is listed under "Fixed since
+  the previous run". `findings.json` has `"new": true` and a `fixed` list. A run where a project couldn't be audited
+  says what's new but calls nothing fixed (that project's findings are missing, not fixed).
 - **Each check's own output:** `<dataDir>/security/logs/<check>.log`; the tools' reports are linked from the table
   (CodeQL writes Markdown and HTML reports with data flows; Semgrep a SARIF file).
 

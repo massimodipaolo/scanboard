@@ -6,6 +6,9 @@
  *   scanboard --build               # rebuild the Docker image first (scout and the image secret scan read it)
  *   scanboard --report-only         # no scan: rebuild the report from the last results (after editing suppressions)
  *   scanboard --open                # then open report.html in the browser (also with --report-only)
+ *   scanboard --fail-on high        # exit 1 only for open findings of that severity or above
+ *   scanboard --save-baseline       # accept the current findings: --baseline then counts only the others
+ *   scanboard --baseline            # exit 1 only for open findings not in the baseline (a pre-push hook)
  *
  *   audit    pnpm, npm, pip-audit, dotnet: known vulnerabilities in the dependencies (production and dev, told apart)
  *   scout    Docker Scout: CVEs in the image (OS packages, Node, the npm packages it ships)
@@ -22,16 +25,19 @@
  *   report.html      the same in a page with filters, links that open VS Code at the line, and copyable suppression
  *                    entries (src/report-html.mts); reloads itself while a check runs
  *   findings.json    the same, for scripts and the scanboard-fix skill
+ *   findings.sarif   the same as SARIF 2.1.0 (src/sarif.mts), for GitHub code scanning or a SARIF viewer
+ *   baseline.json    the findings accepted with --save-baseline (src/changes.mts)
  *   checks/<check>.json   each check's last result: a run of some checks keeps the others' results
  *   checks/<check>.running.json   while a check runs: this run's process ID and the start time
+ *   checks/<check>.known.json     what the check found at its previous run: the reports mark new and fixed findings
  *   logs/<check>.log  each check's output, from its last run (and logs/build.log for --build)
  *
  * Every finding has a stable ID (`codeql-1a2b3c4d`). An accepted finding goes in scanboard.suppressions.json with its
  * ID and a reason (and optionally an expiry date): it moves to the report's Suppressed section. A secret that must be
  * rotated can't be suppressed.
  *
- * Exit code: 0 no open findings · 1 open findings · 2 a check that was asked for failed or was already running in
- * another process, the build failed, or a usage error.
+ * Exit code: 0 no open findings · 1 open findings (with --fail-on and --baseline: those they count) · 2 a check that
+ * was asked for failed or was already running in another process, the build failed, or a usage error.
  */
 import {
   spawn,
@@ -76,17 +82,22 @@ import {
   fromNpmAudit,
   fromPipAudit,
   fromSemgrep,
+  newIds,
   renderReport,
+  SEVERITIES,
   type AuditReport,
   type Check,
   type CheckResult,
   type GitleaksResults,
+  type KnownFindings,
+  type Severity,
   type ScoutSarif,
   type SemgrepResults,
   type Suppression,
   type SuppressionCheck,
 } from './findings.mjs';
 import { dotnetVulnerabilities, isTestProject, type DotnetListReport } from './dotnet.mjs';
+import { compareRuns, countedForExit, knownFromResult, saveBaseline, type Baseline } from './changes.mjs';
 import { checkNpmReport, npmAdvisories, type NpmAuditReport, type PackageLock } from './npm.mjs';
 import { lookupOsv } from './osv.mjs';
 import {
@@ -100,20 +111,34 @@ import {
   type PipAuditReport,
 } from './python.mjs';
 import { renderHtmlReport } from './report-html.mjs';
+import { toSarif } from './sarif.mjs';
 
 const USAGE = `Usage: scanboard [audit] [scout] [secrets] [semgrep] [codeql] [--build] [--image <name>] [--report-only] [--open]
+                 [--fail-on <severity>] [--baseline] [--save-baseline]
 
   audit | scout | secrets | semgrep | codeql   the checks to run (default: "checks" in scanboard.config.json, or all five)
   --build          rebuild the Docker image first (docker build --pull, with image.* from scanboard.config.json)
   --image <name>   image for scout and the image secret scan (default: image.name, or <folder>:local)
   --report-only    run nothing: rebuild the reports and findings.json from the last results
   --open           open report.html in the browser at the end
+  --fail-on <sev>  exit 1 only for open findings of this severity or above: critical, high, medium, low, note (default)
+  --baseline       exit 1 only for open findings not in the baseline (a pre-push hook: the backlog doesn't block)
+  --save-baseline  accept the current findings as the baseline, at the end (with --report-only: from the last results)
   -h, --help
 
 Other commands: scanboard init · scanboard doctor · scanboard tool <gitleaks|semgrep|codeql> [options]`;
 
 let parsed: {
-  values: { build?: boolean; image?: string; 'report-only'?: boolean; open?: boolean; help?: boolean };
+  values: {
+    build?: boolean;
+    image?: string;
+    'report-only'?: boolean;
+    open?: boolean;
+    'fail-on'?: string;
+    baseline?: boolean;
+    'save-baseline'?: boolean;
+    help?: boolean;
+  };
   positionals: string[];
 };
 try {
@@ -123,6 +148,9 @@ try {
       image: { type: 'string' },
       'report-only': { type: 'boolean' },
       open: { type: 'boolean' },
+      'fail-on': { type: 'string' },
+      baseline: { type: 'boolean' },
+      'save-baseline': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: true,
@@ -139,6 +167,11 @@ if (opts.help) {
 const unknown = positionals.find((p) => !CHECKS.includes(p as Check));
 if (unknown !== undefined) {
   console.error(`Unknown check "${unknown}": use ${CHECKS.join(', ')}.\n\n${USAGE}`);
+  process.exit(2);
+}
+const failOn = (opts['fail-on'] ?? 'note').toLowerCase() as Severity;
+if (!SEVERITIES.includes(failOn)) {
+  console.error(`--fail-on takes a severity: ${SEVERITIES.join(', ')}.\n\n${USAGE}`);
   process.exit(2);
 }
 const reportOnly = !!opts['report-only'];
@@ -741,12 +774,24 @@ function unmark(c: Check) {
   mine.delete(c);
 }
 
+/** A JSON file, or undefined when it's missing or unreadable (the caller has a default). */
+function readJson<T>(path: string): T | undefined {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+const version = (JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as { version: string }).version;
+
 // ---------- the report: rewritten when a check starts and when it ends
 
 interface Report {
   reportPath: string;
   htmlPath: string;
   jsonPath: string;
+  sarifPath: string;
   s: SuppressionCheck;
   results: Partial<Record<Check, CheckResult>>;
   /** the checks the report covers */
@@ -788,6 +833,8 @@ function writeReport(): Report {
   const reportPath = join(out, 'report.md');
   const htmlPath = join(out, 'report.html');
   const jsonPath = join(out, 'findings.json');
+  const sarifPath = join(out, 'findings.sarif');
+  const fresh = newIds(results);
   const ctx = { generatedAt, commit, dirty, branch, rootFromReport: '../..', running: startedAt, checks: shown };
   writeFileSync(reportPath, renderReport(results, s, ctx));
   writeFileSync(htmlPath, renderHtmlReport(results, s, { ...ctx, root }));
@@ -806,8 +853,14 @@ function writeReport(): Report {
           const { findings, ...rest } = r;
           return { ...rest, ranAt: new Date(r.ranAt).toISOString(), ms: Math.round(r.ms), findings: findings.length, runningSince };
         }),
-        open: s.open,
+        open: s.open.map((f) => (fresh.has(f.id) ? { ...f, new: true } : f)),
         suppressed: s.suppressed.map(({ finding, suppression }) => ({ ...finding, suppression })),
+        fixed: Object.values(results).flatMap((r) =>
+          (r.changes?.fixed ?? []).map((f) => ({
+            ...f,
+            since: { ...r.changes!.since, ranAt: new Date(r.changes!.since.ranAt).toISOString() },
+          })),
+        ),
         suppressionProblems: [
           ...s.unused.map((x) => ({ id: x.id, problem: 'matches no current finding' })),
           ...s.expired.map((x) => ({ id: x.id, problem: `expired on ${x.expires}` })),
@@ -818,7 +871,8 @@ function writeReport(): Report {
       2,
     ),
   );
-  return { reportPath, htmlPath, jsonPath, s, results, shown };
+  writeFileSync(sarifPath, JSON.stringify(toSarif(s, version), null, 2));
+  return { reportPath, htmlPath, jsonPath, sarifPath, s, results, shown };
 }
 
 /** writeReport, or exit 2 if scanboard.suppressions.json can't be read (nothing sensible to report then). */
@@ -935,11 +989,21 @@ async function runCheck(check: Check): Promise<void> {
   }
   await closeLog(logFile);
   const result: CheckResult = { check, ...outcome, ranAt: Date.now(), ...at, ms: performance.now() - start };
+  // new and fixed since the check's previous run; before 0.5.0 there's no known file: its last result, if complete
+  const knownFile = join(checksDir, `${check}.known.json`);
+  const known = readJson<KnownFindings>(knownFile) ?? knownFromResult(readJson<CheckResult>(join(checksDir, `${check}.json`)));
+  const compared = compareRuns(known, result);
+  if (compared.changes) result.changes = compared.changes;
+  if (compared.known && compared.known !== known) writeFileSync(knownFile, JSON.stringify(compared.known, null, 2));
   writeFileSync(join(checksDir, `${check}.json`), JSON.stringify(result, null, 2));
   ranNow.push(result);
   unmark(check);
   writeReportOrExit();
-  const what = result.status === 'findings' ? `${result.findings.length} finding(s)` : result.status;
+  const c = result.changes;
+  const delta = c
+    ? [c.new.length ? `${c.new.length} new` : '', c.fixed?.length ? `${c.fixed.length} fixed` : ''].filter(Boolean).join(', ')
+    : '';
+  const what = `${result.status === 'findings' ? `${result.findings.length} finding(s)` : result.status}${delta ? `, ${delta}` : ''}`;
   log(`${result.status === 'error' ? '✖' : '✔'} ${check}: ${what}${result.reason ? ` (${result.reason})` : ''} (${fmt(result.ms)})`);
   if (result.status === 'error') for (const l of lastLines(check)) console.log(`    ${l}`);
 }
@@ -967,8 +1031,14 @@ for (const c of report.shown) {
   console.log(`  ${c.padEnd(8)} ${state}${r?.reason ? `: ${r.reason}` : ''}${now}`);
 }
 const { s } = report;
-console.log(`\nOpen findings: ${s.open.length}${s.suppressed.length ? ` · suppressed: ${s.suppressed.length}` : ''}`);
-for (const f of s.open.slice(0, 15)) console.log(`  ${f.id}  ${f.severity.padEnd(8)} ${f.area.padEnd(15)} ${f.title} · ${f.location}`);
+const fresh = newIds(report.results);
+const fixedCount = Object.values(report.results).reduce((n, r) => n + (r.changes?.fixed?.length ?? 0), 0);
+const freshOpen = s.open.filter((f) => fresh.has(f.id)).length;
+console.log(
+  `\nOpen findings: ${s.open.length}${freshOpen ? ` · new: ${freshOpen}` : ''}${fixedCount ? ` · fixed: ${fixedCount}` : ''}${s.suppressed.length ? ` · suppressed: ${s.suppressed.length}` : ''}`,
+);
+for (const f of s.open.slice(0, 15))
+  console.log(`  ${f.id}  ${f.severity.padEnd(8)} ${f.area.padEnd(15)} ${f.title} · ${f.location}${fresh.has(f.id) ? '  (new)' : ''}`);
 if (s.open.length > 15) console.log(`  … and ${s.open.length - 15} more in the report`);
 if (s.open.some((f) => f.rotate))
   console.log('\n🔑 Secrets to rotate: see the report. Removing a committed or shipped key does not undo the exposure.');
@@ -977,9 +1047,33 @@ if (problems) console.log(`\n${problems} problem(s) in ${rel(suppressionsFile)}:
 console.log(`\nReport:   ${report.htmlPath}${opts.open ? '' : '   (--open opens it in the browser)'}`);
 console.log(`          ${report.reportPath}   (Ctrl+Shift+V in VS Code for the preview)`);
 console.log(`Findings: ${report.jsonPath}`);
+console.log(`          ${report.sarifPath}   (SARIF)`);
 if (ranNow.length) console.log(`Logs:     ${logsDir}\n`);
 log(`Done in ${fmt(elapsed())}`);
 if (opts.open) await openInBrowser(report.htmlPath);
 
+// ---------- the baseline and the exit code
+
+const baselinePath = join(out, 'baseline.json');
+let baseline = readJson<Baseline>(baselinePath);
+if (opts['save-baseline']) {
+  const at = { savedAt: new Date().toISOString(), commit, dirty };
+  const r = saveBaseline(baseline, report.results, at);
+  baseline = r.baseline;
+  writeFileSync(baselinePath, JSON.stringify(baseline, null, 2));
+  console.log(
+    r.saved.length
+      ? `\nBaseline saved (${rel(baselinePath)}): the current findings of ${r.saved.join(', ')} are accepted; --baseline counts only others.`
+      : '\nBaseline not saved: no check has a complete result yet.',
+  );
+}
+const counted = countedForExit(s.open, { failOn, baseline: opts.baseline ? (baseline ?? { savedAt: '', checks: {} }) : undefined });
+if (opts.baseline && !baseline)
+  console.log('\nNo baseline yet: every open finding counts (scanboard --save-baseline accepts the current ones).');
+if (opts['fail-on'] || opts.baseline)
+  console.log(
+    `\nFor the exit code: ${counted.length} of ${s.open.length} open finding(s)${failOn !== 'note' ? `, ${failOn} or above` : ''}${opts.baseline && baseline ? `, not in the baseline of ${new Date(baseline.savedAt).toLocaleString('en-GB')}` : ''}.`,
+  );
+
 const failed = ranNow.some((r) => r.status === 'error') || buildFailed || blocked.length > 0;
-process.exit(failed ? 2 : s.open.length ? 1 : 0);
+process.exit(failed ? 2 : counted.length ? 1 : 0);

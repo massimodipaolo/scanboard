@@ -2,6 +2,7 @@
  * The HTML report (<dataDir>/security/report.html): the same checks, findings and suppressions as report.md, in one
  * self-contained page to read in a browser, with filters (severity, check, area, text), the details of each finding
  * folded under it, links that open the file at the line in VS Code, and a button that copies a suppression entry.
+ * Findings new since their check's previous run are marked (and can be filtered); what it fixed is listed.
  * While a check runs, the page reloads itself every few seconds, keeping the filters and the open findings.
  *
  * Every value comes from the scanners (rule texts, advisories, file paths), so none of it is trusted: the page is built
@@ -12,9 +13,12 @@
  */
 import { createHash } from 'node:crypto';
 import {
+  changesLine,
   CHECK_LABEL,
   CHECKS,
+  fixedSince,
   fmtMs,
+  newIds,
   SEVERITIES,
   type CheckResult,
   type ReportContext,
@@ -83,10 +87,11 @@ function checkResult(r: CheckResult | undefined, open: number): Raw {
   if (r.status === 'error') return html`<span class="status error">failed</span> <span class="muted">${r.reason}</span>`;
   // a partial result: what couldn't be checked (one project of several)
   const partial = r.reason ? html`<div class="partial">${r.reason}</div>` : '';
-  if (!r.findings.length) return html`<span class="status clean">clean</span>${partial}`;
+  const changes = r.changes ? html`<div class="changes">${changesLine(r.changes)}</div>` : '';
+  if (!r.findings.length) return html`<span class="status clean">clean</span>${changes}${partial}`;
   const suppressed = r.findings.length - open;
   return html`<span class="status findings">${open} open</span
-    >${suppressed > 0 ? html` <span class="muted">(${suppressed} suppressed)</span>` : ''}${partial}`;
+    >${suppressed > 0 ? html` <span class="muted">(${suppressed} suppressed)</span>` : ''}${changes}${partial}`;
 }
 
 function checksTable(results: Partial<Record<(typeof CHECKS)[number], CheckResult>>, s: SuppressionCheck, ctx: HtmlReportContext): Raw {
@@ -131,7 +136,7 @@ function checksTable(results: Partial<Record<(typeof CHECKS)[number], CheckResul
   </div>`;
 }
 
-function finding(f: SecurityFinding, ctx: HtmlReportContext, suppression?: Suppression): Raw {
+function finding(f: SecurityFinding, ctx: HtmlReportContext, isNew: boolean, suppression?: Suppression): Raw {
   const status = suppression ? 'suppressed' : 'open';
   const pkg = f.package;
   return html`<details
@@ -141,10 +146,13 @@ function finding(f: SecurityFinding, ctx: HtmlReportContext, suppression?: Suppr
     data-severity="${f.severity}"
     data-check="${f.check}"
     data-area="${f.area}"
+    data-new="${isNew ? 'new' : 'seen'}"
   >
     <summary>
       <span class="sev sev-${f.severity}">${SEVERITY_LABEL[f.severity]}${f.score !== undefined ? ` ${f.score.toFixed(1)}` : ''}</span>
-      <span class="title">${f.title}${f.rotate ? html` <span class="rotate">rotate</span>` : ''}</span>
+      <span class="title"
+        >${f.title}${isNew ? html` <span class="new" title="New since its check's previous run">new</span>` : ''}${f.rotate ? html` <span class="rotate">rotate</span>` : ''}</span
+      >
       <span class="meta"><code>${f.id}</code> · ${CHECK_LABEL[f.check]} · ${f.area} · <span class="loc">${f.location}</span></span>
     </summary>
     <div class="body">
@@ -220,6 +228,10 @@ export function renderHtmlReport(
   const rotate = s.open.filter((f) => f.rotate).length;
   const checksPresent = CHECKS.filter((c) => all.some((f) => f.check === c));
   const areasPresent = [...new Set(all.map((f) => f.area))];
+  const fresh = newIds(results);
+  // the "since the previous run" filter, once a check has something to compare with
+  const compared = Object.values(results).some((r) => r.changes);
+  const fixed = fixedSince(results);
   const problems = [
     ...s.unused.map((x) => html`<li><code>${x.id}</code>: matches no current finding (fixed, or the code changed): remove it</li>`),
     ...s.expired.map((x) => html`<li><code>${x.id}</code>: expired on ${x.expires}: the finding is open again</li>`),
@@ -272,16 +284,60 @@ export function renderHtmlReport(
                   'Area',
                   areasPresent.map((v) => ({ value: v, text: v })),
                 )}
+                ${
+                  compared
+                    ? chips('new', 'Previous run', [
+                        { value: 'new', text: 'New' },
+                        { value: 'seen', text: 'Seen before' },
+                      ])
+                    : ''
+                }
                 <div class="toolbar">
                   <span id="shown" class="muted" aria-live="polite"></span><button type="button" id="expand">Expand all</button
                   ><button type="button" id="collapse">Collapse all</button>
                 </div>
               </div>
-              <div id="list">${s.open.map((f) => finding(f, ctx))}${s.suppressed.map((x) => finding(x.finding, ctx, x.suppression))}</div>
+              <div id="list">
+                ${s.open.map((f) => finding(f, ctx, fresh.has(f.id)))}${s.suppressed.map((x) => finding(x.finding, ctx, fresh.has(x.finding.id), x.suppression))}
+              </div>
               <p id="empty" class="muted" hidden>No finding matches the filters.</p>`
           : html`<p class="muted">None.</p>`
       }
     </section>
+    ${
+      fixed.length
+        ? html`<section>
+            <h2>Fixed since the previous run <span class="muted">${fixed.length}</span></h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">ID</th>
+                    <th scope="col">Severity</th>
+                    <th scope="col">Check</th>
+                    <th scope="col">Issue</th>
+                    <th scope="col">Where</th>
+                    <th scope="col">Previous run</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${fixed.map(
+                    ({ finding: f, since }) =>
+                      html`<tr>
+                        <td><code>${f.id}</code></td>
+                        <td><span class="sev sev-${f.severity}">${SEVERITY_LABEL[f.severity]}</span></td>
+                        <td>${CHECK_LABEL[f.check]}</td>
+                        <td>${f.title}</td>
+                        <td><code>${f.location}</code></td>
+                        <td>${date(since.ranAt)}${since.commit ? html` <code>${since.commit}${since.dirty ? '+' : ''}</code>` : ''}</td>
+                      </tr>`,
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>`
+        : ''
+    }
     ${
       problems.length
         ? html`<section>
@@ -357,6 +413,8 @@ thead th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 .status.error { color: var(--critical); } .status.skipped { color: var(--muted); }
 .running { color: var(--medium); font-size: 0.85em; }
 .partial { color: var(--medium); font-size: 0.85em; margin-top: 2px; }
+.changes { color: var(--muted); font-size: 0.85em; margin-top: 2px; }
+.new { font-size: 0.72rem; font-weight: 650; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; color: var(--accent); background: var(--low-bg); }
 .stale { font-size: 0.78em; padding: 1px 6px; border-radius: 4px; background: var(--warn-bg); color: var(--medium); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; color: var(--muted); font: inherit; cursor: pointer; }

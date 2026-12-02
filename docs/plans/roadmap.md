@@ -72,6 +72,11 @@ badge on npm.
 
 ### 2. New and fixed since the last run; opt-in exit thresholds; SARIF
 
+**Status:** done in 0.5.0 (2026-12-02). One change from the plan below: the exit code doesn't use "new since the last
+run", which moves at every run (a failed pre-push hook would pass when run again). `--baseline` counts what's missing
+from a baseline saved on purpose with `--save-baseline`; the reports keep "new since the previous run" as feedback.
+SARIF is always written (no flag). Not done: a team baseline committed to the repository.
+
 **Why.** On a project with 40 open findings, what matters after a change is "you introduced 2, fixed 3". IDs are
 stable, so this is mostly a diff. It also makes a sensible pre-push hook possible: fail on new findings only, never
 on the backlog.
