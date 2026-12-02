@@ -6,20 +6,20 @@
 [![MIT](https://img.shields.io/npm/l/@websolutespa/scanboard)](LICENSE)
 [![verify](https://github.com/websolutespa/scanboard/actions/workflows/verify.yml/badge.svg)](https://github.com/websolutespa/scanboard/actions/workflows/verify.yml)
 
-On-demand security checks for **Node (pnpm or npm), Python, .NET and PHP (Composer)** projects, and repositories that mix them, with or
+On-demand security checks for **Node (pnpm, npm, yarn or bun), Python, .NET and PHP (Composer)** projects, and repositories that mix them, with or
 without Docker: six checks in parallel, **one board** of every open finding, most urgent first, each with its
 fix. A Claude Code skill (`scanboard-fix`) then turns the findings into tested fixes, justified suppressions or
 escalations.
 
-| Check     | Tool                                                                                    | Looks at                                                                   | Finds                                                                                                                          |
-| --------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `audit`   | `pnpm audit` or `npm audit` · uv + pip-audit · `dotnet list package` · `composer audit` | each project's lockfile or packages                                        | published advisories for the dependencies, production and dev told apart                                                       |
-| `eol`     | endoflife.date                                                                          | runtimes, frameworks, base images                                          | Node, Python, PHP, .NET; Laravel, Drupal, Next.js, Django, Umbraco…; base images past (or within 90 days of) their end of life |
-| `scout`   | Docker Scout                                                                            | the built image                                                            | CVEs in OS packages and every npm, PyPI or NuGet package the image ships                                                       |
-| `trivy`   | Trivy (in Docker)                                                                       | the built image                                                            | the same as `scout`, free and without a Docker account: the alternative a project chooses in `checks`                          |
-| `secrets` | gitleaks                                                                                | git history, working tree, image                                           | secrets outside `.env*`: committed, in build output or logs, baked into the image                                              |
-| `semgrep` | Semgrep (in Docker)                                                                     | the sources, Dockerfiles                                                   | insecure patterns and configuration, from the registry rulesets                                                                |
-| `codeql`  | CodeQL                                                                                  | the sources: JavaScript/TypeScript, Python, C# (no PHP: Semgrep covers it) | vulnerable data flows: injection, unsafe file or network use, …                                                                |
+| Check     | Tool                                                                                       | Looks at                                                                   | Finds                                                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `audit`   | pnpm, npm, yarn or bun's audit · uv + pip-audit · `dotnet list package` · `composer audit` | each project's lockfile or packages                                        | published advisories for the dependencies, production and dev told apart                                                       |
+| `eol`     | endoflife.date                                                                             | runtimes, frameworks, base images                                          | Node, Python, PHP, .NET; Laravel, Drupal, Next.js, Django, Umbraco…; base images past (or within 90 days of) their end of life |
+| `scout`   | Docker Scout                                                                               | the built image                                                            | CVEs in OS packages and every npm, PyPI or NuGet package the image ships                                                       |
+| `trivy`   | Trivy (in Docker)                                                                          | the built image                                                            | the same as `scout`, free and without a Docker account: the alternative a project chooses in `checks`                          |
+| `secrets` | gitleaks                                                                                   | git history, working tree, image                                           | secrets outside `.env*`: committed, in build output or logs, baked into the image                                              |
+| `semgrep` | Semgrep (in Docker)                                                                        | the sources, Dockerfiles                                                   | insecure patterns and configuration, from the registry rulesets                                                                |
+| `codeql`  | CodeQL                                                                                     | the sources: JavaScript/TypeScript, Python, C# (no PHP: Semgrep covers it) | vulnerable data flows: injection, unsafe file or network use, …                                                                |
 
 It's a developer tool, run when you choose (before a push, after a dependency update), not a CI gate. A full run
 takes as long as the slowest check: Semgrep or CodeQL, a few minutes.
@@ -221,8 +221,15 @@ A typo is an error, not a silent default: an unknown setting stops every command
     `--prod`. `package-lock.json` (or `npm-shrinkwrap.json`): `npm audit --json` (npm 7 or later), with and without
     `--omit=dev`, from the lockfile alone (no `node_modules` needed), with the installed versions read from it. The
     fix names the version, or the direct dependency to upgrade (npm's `fixAvailable`), or an override (pnpm's, or
-    `overrides` in `package.json`). The same advisory on the same package has the same finding ID with either tool.
-    yarn and bun projects aren't audited (reported as not supported).
+    `overrides` in `package.json`). `yarn.lock`: the yarn the project uses (corepack and its `packageManager`, or
+    a `yarnPath`): yarn 1's `yarn audit --json`, with and without `--groups dependencies optionalDependencies`;
+    yarn 2 or later's `yarn npm audit --json --all --recursive`, with and without `--environment production` (yarn
+    4's install state, `.yarn/install-state.gz`, is removed again unless the project had it; its telemetry is off).
+    `bun.lock`: `bun audit --json` (bun 1.2.15 or later), with and without `--prod`, the installed versions and who
+    pulls a package in read from `bun.lock` (from the binary `bun.lockb` they can't be: `bun install
+--save-text-lockfile` writes the text one). Their fixes name the version, the direct dependency that pulls a
+    package in, or a `resolutions` (yarn) or `overrides` (bun) entry. The same advisory on the same package has the
+    same finding ID with any of the four.
   - **python:** uv makes a fully pinned list, pip-audit audits it without resolving anything
     (`--no-deps --disable-pip`). From `uv.lock`: `uv export` with all groups, and without them for production;
     from `Pipfile.lock`: its `default` and `develop` sections, read directly; from requirements files and a plain
@@ -328,7 +335,7 @@ database and matches locally).
 
 | Check                        | Sends                                                                                                                                                                               | To                                                      |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `audit`, node                | each dependency's name and version (`pnpm audit`, `npm audit`)                                                                                                                      | the npm registry pnpm or npm uses                       |
+| `audit`, node                | each dependency's name and version (`pnpm audit`, `npm audit`, `yarn audit` or `yarn npm audit`, `bun audit`); yarn 2+'s telemetry off                                              | the npm registry the package manager uses               |
 | `audit`, python              | package names and versions (uv resolving requirements files or `pyproject.toml`; pip-audit's vulnerability lookup)                                                                  | PyPI, or the index uv is configured with                |
 | `audit`, dotnet              | package names and versions (`dotnet restore`, `dotnet list package --vulnerable`); .NET's telemetry off                                                                             | the NuGet feeds the projects use                        |
 | `audit`, php                 | package names (`composer audit` asks for their advisories and matches the locked versions itself)                                                                                   | Packagist, or the Composer repositories configured      |
@@ -346,18 +353,18 @@ written locally, and the HTML report loads nothing from the network.
 
 ## Requirements and licences
 
-| Tool            | Needed for                                                 | Licence / cost                                                                                            |
-| --------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Node ≥ 22, git  | everything                                                 | free                                                                                                      |
-| pnpm or npm ≥ 7 | audit of node projects (whichever the lockfile belongs to) | free                                                                                                      |
-| uv, pip-audit   | audit of python projects                                   | free (MIT / Apache-2.0); e.g. `pipx install uv pip-audit`                                                 |
-| .NET SDK ≥ 8    | audit of dotnet projects                                   | free (MIT)                                                                                                |
-| Composer ≥ 2.6  | audit of php projects (with PHP, which it runs on)         | free (MIT)                                                                                                |
-| Docker          | scout or trivy, semgrep, image scans                       | Docker Desktop needs a paid subscription for commercial use in larger companies; check yours covers Scout |
-| Trivy           | trivy (run from its image: nothing to install)             | free (Apache-2.0)                                                                                         |
-| gitleaks        | secrets                                                    | MIT                                                                                                       |
-| Semgrep         | semgrep                                                    | CLI and community registry rules free; Pro rules and engine paid                                          |
-| CodeQL CLI      | codeql                                                     | free only for open-source code; **anything else needs GitHub Code Security** (see below)                  |
+| Tool                              | Needed for                                                                           | Licence / cost                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Node ≥ 22, git                    | everything                                                                           | free                                                                                                      |
+| pnpm, npm ≥ 7, yarn, bun ≥ 1.2.15 | audit of node projects (whichever the lockfile belongs to; yarn 2+ through corepack) | free                                                                                                      |
+| uv, pip-audit                     | audit of python projects                                                             | free (MIT / Apache-2.0); e.g. `pipx install uv pip-audit`                                                 |
+| .NET SDK ≥ 8                      | audit of dotnet projects                                                             | free (MIT)                                                                                                |
+| Composer ≥ 2.6                    | audit of php projects (with PHP, which it runs on)                                   | free (MIT)                                                                                                |
+| Docker                            | scout or trivy, semgrep, image scans                                                 | Docker Desktop needs a paid subscription for commercial use in larger companies; check yours covers Scout |
+| Trivy                             | trivy (run from its image: nothing to install)                                       | free (Apache-2.0)                                                                                         |
+| gitleaks                          | secrets                                                                              | MIT                                                                                                       |
+| Semgrep                           | semgrep                                                                              | CLI and community registry rules free; Pro rules and engine paid                                          |
+| CodeQL CLI                        | codeql                                                                               | free only for open-source code; **anything else needs GitHub Code Security** (see below)                  |
 
 Without a tool, its check (or that project's audit) is skipped, and `doctor` says what's missing. To install or upgrade
 the CodeQL CLI: [docs/install-codeql.md](docs/install-codeql.md); Docker Scout, without Docker Desktop or newer than

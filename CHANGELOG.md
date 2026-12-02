@@ -4,6 +4,15 @@
 
 ### Added
 
+- **yarn and bun projects.** `audit` runs the package manager the lockfile belongs to: for `yarn.lock` the yarn the
+  project uses (yarn 1's `yarn audit`, yarn 2 or later's `yarn npm audit --all --recursive`; corepack picks the
+  version its `packageManager` names), for `bun.lock` `bun audit` (bun 1.2.15 or later). Each runs twice, all
+  dependencies then production ones only, from the lockfile alone. They ask the npm registry, as npm and pnpm do: the
+  same advisory on the same package gets the same finding ID with any of the four. The fixes name the direct
+  dependency that pulls a package in (from the lockfile), and `resolutions` (yarn) or `overrides` (bun) as the last
+  resort. `doctor` shows each yarn project's version (and a yarn 1 facing a yarn 4 lockfile) and bun's; `init` writes
+  `yarn security` or `bun run security`. `node-yarn`, `node-yarn-berry` and `node-bun` samples, in the audit end to
+  end on Linux and Windows.
 - **`trivy`: the image check without Docker Scout.** Trivy finds the CVEs in the image's OS packages and in the
   language packages it ships, free and without a Docker account: a project lists `trivy` instead of `scout` in
   `checks` (not in the defaults: both would report the same CVEs twice, and `doctor` says so). It runs from its

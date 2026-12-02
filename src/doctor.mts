@@ -26,8 +26,14 @@ type Check = (typeof ALL_CHECKS)[number];
 type Level = 'ok' | 'note' | 'warn' | 'fail';
 const lines: { level: Level; what: string; detail: string }[] = [];
 const add = (level: Level, what: string, detail: string) => lines.push({ level, what, detail });
-const run = (cmd: string, args: string[]) => {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32' && ['pnpm', 'npm', 'composer'].includes(cmd) });
+const run = (cmd: string, args: string[], cwd?: string) => {
+  const r = spawnSync(cmd, args, {
+    encoding: 'utf8',
+    cwd,
+    // corepack may fetch the yarn a project's packageManager names: nothing would answer its prompt
+    env: { ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' },
+    shell: process.platform === 'win32' && ['pnpm', 'npm', 'yarn', 'bun', 'composer'].includes(cmd),
+  });
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? r.error?.message ?? '').trim() };
 };
 const firstLine = (s: string) => s.split(/\r?\n/)[0];
@@ -78,7 +84,7 @@ const major = Number(process.versions.node.split('.')[0]);
 add(major >= 22 ? 'ok' : 'fail', 'node', `${process.versions.node}${major >= 22 ? '' : ': scanboard needs 22 or later'}`);
 const git = run('git', ['--version']);
 add(git.ok ? 'ok' : 'fail', 'git', git.ok ? git.out : 'not found: every check needs it');
-// the node projects' lockfiles decide who audits them: pnpm or npm; yarn and bun projects aren't audited
+// the node projects' lockfiles decide who audits them: pnpm, npm, yarn or bun
 const lockfileOf = (p: ProjectSpec) =>
   ['pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'bun.lock', 'bun.lockb'].find((f) =>
     existsSync(join(root, projectDir(p), f)),
@@ -100,11 +106,40 @@ if (project && auditsWith('npm')) {
   else if (npmMajor < 7) add('fail', 'npm', `${npm.out}: the audit check needs npm 7 or later (npm i -g npm)`);
   else add('ok', 'npm', npm.out);
 }
+// yarn: the version each project uses (corepack and its packageManager field, or a yarnPath)
+if (uses('audit'))
+  for (const { p } of nodeLocks.filter(({ lock }) => lock === 'yarn.lock')) {
+    const yarn = run('yarn', ['--version'], join(root, projectDir(p)));
+    let berryLock = false;
+    try {
+      berryLock = /^__metadata:/m.test(readFileSync(join(root, projectDir(p), 'yarn.lock'), 'utf8'));
+    } catch {
+      // unreadable: the audit says so
+    }
+    if (!yarn.ok) add('fail', 'yarn', `node ${p.path}: not found, so its dependencies aren't audited (corepack enable, or npm i -g yarn)`);
+    else if (yarn.out.startsWith('1.') && berryLock)
+      add('fail', 'yarn', `node ${p.path}: yarn.lock is for yarn 2 or later, but yarn ${yarn.out} runs there: corepack enable`);
+    else add('ok', 'yarn', `${yarn.out}${nodeLocks.length > 1 ? ` (node ${p.path})` : ''}`);
+  }
+// bun: 1.2.15 or later has bun audit
+if (uses('audit') && nodeLocks.some(({ lock }) => /^bun\.lockb?$/.test(lock ?? ''))) {
+  const bun = run('bun', ['--version']);
+  const [maj, min, patch] = bun.out.split('.').map(Number);
+  if (!bun.ok) add('fail', 'bun', "not found: the bun projects aren't audited until then (https://bun.sh)");
+  else if (maj < 1 || (maj === 1 && (min < 2 || (min === 2 && patch < 15))))
+    add('fail', 'bun', `${bun.out}: the audit check needs bun 1.2.15 or later (bun upgrade)`);
+  else add('ok', 'bun', bun.out);
+}
 if (uses('audit'))
   for (const { p, lock } of nodeLocks)
-    if (!lock) add('warn', 'lockfile', `node ${p.path}: none, so its dependencies aren't audited (pnpm install or npm install writes one)`);
-    else if (/^(yarn\.lock|bun\.lockb?)$/.test(lock))
-      add('note', 'lockfile', `node ${p.path}: ${lock}, not audited: only pnpm and npm projects are`);
+    if (!lock)
+      add('warn', 'lockfile', `node ${p.path}: none, so its dependencies aren't audited (pnpm, npm, yarn or bun install writes one)`);
+    else if (lock === 'bun.lockb')
+      add(
+        'note',
+        'lockfile',
+        `node ${p.path}: bun.lockb, so the findings go without installed versions (bun install --save-text-lockfile writes bun.lock)`,
+      );
 
 // uv and pip-audit audit the python projects (a Pipfile.lock needs only pip-audit)
 if (project?.projects.some((p) => p.type === 'python') && uses('audit')) {

@@ -196,6 +196,18 @@ between the two, and the README says so. Infrastructure as code: inside `trivy` 
 
 ### 6. yarn and bun projects
 
+**Status:** done in 0.6.0 (2026-12-02), the native way: the spike found every audit working against today's
+registry, each with a production run, and all four package managers giving the same advisories (so the same IDs).
+osv-scanner would have lost the production split and changed the advisory source. What the spike found:
+
+- yarn 1's `yarn audit --json`: lines of npm 6 advisories (pnpm's), its `dev` flag always false: the production run
+  is `--groups dependencies optionalDependencies`. Yarn 2 and 3's `yarn npm audit --json`: npm 6's report whole.
+  Yarn 4's: lines of the registry's bulk advisories, nothing at all when clean, its install state written (removed
+  again).
+- `bun audit --json` (`--prod`): the bulk advisories, without versions: those come from `bun.lock` (JSON with
+  trailing commas). The binary `bun.lockb` isn't read.
+- Ranges with only `<=` (the last vulnerable release) name "a release after" it.
+
 **Why.** They're detected and reported as not supported. Less common in our projects than pnpm and npm, so later.
 
 **Scope (the spike picks one way):**

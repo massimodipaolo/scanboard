@@ -12,8 +12,9 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
 - `scanboard.config.json`: `dataDir` is where the scanners write (default `.scanboard`). Below, `<dataDir>` means
   that folder. `projects` lists the repository's projects (`node`, `python`, `dotnet`, `php`) and their folders; without
   it, scanboard detects them (`scanboard doctor` lists them).
-- How scanboard runs here: the `security` script in `package.json` (`pnpm security`; in an npm project, one with
-  `package-lock.json`, `npx scanboard`, since `npm run` takes `--flags` as its own); else `pnpm exec scanboard` (npm:
+- How scanboard runs here: the `security` script in `package.json` (`pnpm security`, `yarn security`, `bun run
+security`; in an npm project, one with `package-lock.json`, `npx scanboard`, since `npm run` takes `--flags` as its
+  own); else `pnpm exec scanboard` (npm:
   `npx scanboard`) when it's installed in the project; else the pinned command in `.vscode/launch.json`
   (`npx -y @websolutespa/scanboard@<version>`). Below, `scanboard` means whichever it is.
 - How this project verifies a change: a `verify` script, Makefile target or documented command if it has one; else
@@ -145,6 +146,14 @@ By kind:
     (or in `package.via`); when the fix says `npm audit fix`, run it (with `--force` only when it says so: a major
     upgrade, read its changelog first); else an entry in `overrides` in `package.json`, named in the commit message
     since JSON has no comments. Then `npm install`.
+  - **npm packages, yarn project** (`yarn.lock`; `yarn --version` in the project's folder tells 1 from 2+). Direct:
+    `yarn add <pkg>@^<fixed>` (`-D` for a dev dependency; yarn 1: `yarn upgrade <pkg>@^<fixed>` keeps it where it
+    is). Transitive: upgrade the direct dependency in `package.via` (`yarn why <pkg>` shows the chain); else
+    yarn 2+'s `yarn up -R <pkg>` when the ranges allow the fix; else an entry in `resolutions` in `package.json`,
+    named in the commit message. Then `yarn install`.
+  - **npm packages, bun project** (`bun.lock`). Direct: `bun add <pkg>@^<fixed>` (`-d` for a dev dependency).
+    Transitive: upgrade the direct dependency in `package.via`; `bun audit fix` when it reaches the fix within the
+    ranges; else an entry in `overrides` in `package.json`, named in the commit message. Then `bun install`.
   - **PyPI.** With `uv.lock`: `uv lock --upgrade-package <pkg>`; if a constraint in `pyproject.toml` holds it back,
     raise it (a direct dependency), or add `"<pkg>>=<fixed>"` to `[tool.uv] constraint-dependencies` with a comment
     naming the advisory (a transitive one); then `uv sync`. Requirements files: raise the pin in the file that holds

@@ -1,0 +1,198 @@
+{
+  "body-parser": [
+    {
+      "id": 1123977,
+      "url": "https://github.com/advisories/GHSA-v422-hmwv-36x6",
+      "title": "body-parser vulnerable to denial of service when invalid limit value silently disables size enforcement",
+      "severity": "low",
+      "vulnerable_versions": "<1.20.6",
+      "cwe": ["CWE-770"],
+      "cvss": { "score": 3.7, "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L" }
+    },
+    {
+      "id": 1099520,
+      "url": "https://github.com/advisories/GHSA-qwcr-r2fm-qrc7",
+      "title": "body-parser vulnerable to denial of service when url encoding is enabled",
+      "severity": "high",
+      "vulnerable_versions": "<1.20.3",
+      "cwe": ["CWE-405"],
+      "cvss": { "score": 7.5, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H" }
+    },
+    {
+      "id": 1243073,
+      "url": "https://github.com/advisories/GHSA-27r3-jxmh-p828",
+      "title": "body-parser vulnerable to Denial of Service via trailing bytes after a compressed request body",
+      "severity": "high",
+      "vulnerable_versions": "<1.20.9",
+      "cwe": ["CWE-248"],
+      "cvss": { "score": 7.5, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H" }
+    }
+  ],
+  "cookie": [
+    {
+      "id": 1103907,
+      "url": "https://github.com/advisories/GHSA-pxg6-pf52-xh8x",
+      "title": "cookie accepts cookie name, path, and domain with out of bounds characters",
+      "severity": "low",
+      "vulnerable_versions": "<0.7.0",
+      "cwe": ["CWE-74"],
+      "cvss": { "score": 0, "vectorString": null }
+    }
+  ],
+  "express": [
+    {
+      "id": 1100530,
+      "url": "https://github.com/advisories/GHSA-qw6h-vgh9-j6wx",
+      "title": "express vulnerable to XSS via response.redirect()",
+      "severity": "low",
+      "vulnerable_versions": "<4.20.0",
+      "cwe": ["CWE-79"],
+      "cvss": { "score": 5, "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:L" }
+    },
+    {
+      "id": 1111636,
+      "url": "https://github.com/advisories/GHSA-rv95-896h-c2vc",
+      "title": "Express.js Open Redirect in malformed URLs",
+      "severity": "moderate",
+      "vulnerable_versions": "<4.19.2",
+      "cwe": ["CWE-601", "CWE-1286"],
+      "cvss": { "score": 6.1, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N" }
+    }
+  ],
+  "lodash": [
+    {
+      "id": 1106913,
+      "url": "https://github.com/advisories/GHSA-35jh-r3h4-6jhm",
+      "title": "Command Injection in lodash",
+      "severity": "high",
+      "vulnerable_versions": "<4.17.21",
+      "cwe": ["CWE-77", "CWE-94"],
+      "cvss": { "score": 7.2, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H" }
+    },
+    {
+      "id": 1108258,
+      "url": "https://github.com/advisories/GHSA-29mw-wpgm-hmr9",
+      "title": "Regular Expression Denial of Service (ReDoS) in lodash",
+      "severity": "moderate",
+      "vulnerable_versions": ">=4.0.0 <4.17.21",
+      "cwe": ["CWE-400", "CWE-1333"],
+      "cvss": { "score": 5.3, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L" }
+    },
+    {
+      "id": 1115806,
+      "url": "https://github.com/advisories/GHSA-r5fr-rjxr-66jc",
+      "title": "lodash vulnerable to Code Injection via `_.template` imports key names",
+      "severity": "high",
+      "vulnerable_versions": ">=4.0.0 <=4.17.23",
+      "cwe": ["CWE-94"],
+      "cvss": { "score": 8.1, "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H" }
+    },
+    {
+      "id": 1244531,
+      "url": "https://github.com/advisories/GHSA-xxjr-mmjv-4gpg",
+      "title": "Lodash has Prototype Pollution Vulnerability in `_.unset`, `_.omit`, and `_.pullAt` functions",
+      "severity": "moderate",
+      "vulnerable_versions": ">=4.0.0 <=4.17.22",
+      "cwe": ["CWE-1321"],
+      "cvss": { "score": 6.5, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:L" }
+    }
+  ],
+  "path-to-regexp": [
+    {
+      "id": 1101850,
+      "url": "https://github.com/advisories/GHSA-9wv6-86v2-598j",
+      "title": "path-to-regexp outputs backtracking regular expressions",
+      "severity": "high",
+      "vulnerable_versions": "<0.1.10",
+      "cwe": ["CWE-1333"],
+      "cvss": { "score": 7.5, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H" }
+    },
+    {
+      "id": 1105199,
+      "url": "https://github.com/advisories/GHSA-rhx6-c78j-4q9w",
+      "title": "path-to-regexp contains a ReDoS",
+      "severity": "high",
+      "vulnerable_versions": "<0.1.12",
+      "cwe": ["CWE-1333"],
+      "cvss": { "score": 7.5, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H" }
+    },
+    {
+      "id": 1115527,
+      "url": "https://github.com/advisories/GHSA-37ch-88jc-xwx2",
+      "title": "path-to-regexp vulnerable to Regular Expression Denial of Service via multiple route parameters",
+      "severity": "high",
+      "vulnerable_versions": "<0.1.13",
+      "cwe": ["CWE-1333"],
+      "cvss": { "score": 7.5, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H" }
+    }
+  ],
+  "qs": [
+    {
+      "id": 1104120,
+      "url": "https://github.com/advisories/GHSA-hrpp-h998-j3pp",
+      "title": "qs vulnerable to Prototype Pollution",
+      "severity": "high",
+      "vulnerable_versions": ">=6.7.0 <6.7.3",
+      "cwe": ["CWE-1321"],
+      "cvss": { "score": 7.5, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H" }
+    },
+    {
+      "id": 1158507,
+      "url": "https://github.com/advisories/GHSA-4mjr-xmp4-gh2g",
+      "title": "qs: Denial of Service via Attacker Controlled isBuffer",
+      "severity": "moderate",
+      "vulnerable_versions": ">=2.2.5 <6.16.0",
+      "cwe": ["CWE-248", "CWE-703"],
+      "cvss": { "score": 5.3, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L" }
+    },
+    {
+      "id": 1113161,
+      "url": "https://github.com/advisories/GHSA-w7fw-mjwx-w883",
+      "title": "qs's arrayLimit bypass in comma parsing allows denial of service",
+      "severity": "low",
+      "vulnerable_versions": ">=6.7.0 <=6.14.1",
+      "cwe": ["CWE-20"],
+      "cvss": { "score": 3.7, "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L" }
+    },
+    {
+      "id": 1113719,
+      "url": "https://github.com/advisories/GHSA-6rw7-vpxm-498p",
+      "title": "qs's arrayLimit bypass in its bracket notation allows DoS via memory exhaustion",
+      "severity": "moderate",
+      "vulnerable_versions": "<6.14.1",
+      "cwe": ["CWE-20"],
+      "cvss": { "score": 3.7, "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L" }
+    },
+    {
+      "id": 1243687,
+      "url": "https://github.com/advisories/GHSA-6pq8-jhm2-2vcw",
+      "title": "qs : qs.stringify with arrayFormat 'comma' throws an uncaught TypeError on array elements carrying a non-callable own toString (DoS)",
+      "severity": "moderate",
+      "vulnerable_versions": ">=6.7.0 <=6.16.0",
+      "cwe": ["CWE-248", "CWE-704"],
+      "cvss": { "score": 5.3, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L" }
+    }
+  ],
+  "send": [
+    {
+      "id": 1109556,
+      "url": "https://github.com/advisories/GHSA-m6fv-jmcg-4jfg",
+      "title": "send vulnerable to template injection that can lead to XSS",
+      "severity": "low",
+      "vulnerable_versions": "<0.19.0",
+      "cwe": ["CWE-79"],
+      "cvss": { "score": 5, "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:L" }
+    }
+  ],
+  "serve-static": [
+    {
+      "id": 1100528,
+      "url": "https://github.com/advisories/GHSA-cm22-4g7w-348p",
+      "title": "serve-static vulnerable to template injection that can lead to XSS",
+      "severity": "low",
+      "vulnerable_versions": "<1.16.0",
+      "cwe": ["CWE-79"],
+      "cvss": { "score": 5, "vectorString": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:L" }
+    }
+  ]
+}

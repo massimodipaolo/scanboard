@@ -66,15 +66,28 @@ const installedHere = existsSync(join(root, 'node_modules', '@websolutespa', 'sc
 const schemaUrl = (file: string) =>
   installedHere ? `./node_modules/@websolutespa/scanboard/${file}` : `https://unpkg.com/@websolutespa/scanboard@${version}/${file}`;
 const hasPackageJson = existsSync(join(root, 'package.json'));
-/** an npm project (its lockfile at the root): npm commands instead of pnpm's */
-const npmProject =
-  !existsSync(join(root, 'pnpm-lock.yaml')) && ['package-lock.json', 'npm-shrinkwrap.json'].some((f) => existsSync(join(root, f)));
-/**
- * how scanboard runs here, for the VS Code entries and the next steps. npm: npx runs the installed one (`npm run
- * security --build` would take --build as npm's own setting).
- */
-const runCommand =
-  installedHere && hasPackageJson ? (npmProject ? 'npx scanboard' : 'pnpm security') : `npx -y @websolutespa/scanboard@${version}`;
+/** the package manager of the root's lockfile (pnpm without one): its commands in what init writes and prints */
+const manager =
+  (
+    [
+      ['pnpm', 'pnpm-lock.yaml'],
+      ['npm', 'package-lock.json'],
+      ['npm', 'npm-shrinkwrap.json'],
+      ['yarn', 'yarn.lock'],
+      ['bun', 'bun.lock'],
+      ['bun', 'bun.lockb'],
+    ] as const
+  ).find(([, lock]) => existsSync(join(root, lock)))?.[0] ?? 'pnpm';
+const MANAGERS = {
+  // npm: npx runs the installed one (`npm run security --build` would take --build as npm's own setting)
+  npm: { run: 'npx scanboard', add: 'npm i -D', script: 'npm run security, npm run security codeql' },
+  pnpm: { run: 'pnpm security', add: 'pnpm add -D', script: 'pnpm security, pnpm security codeql' },
+  yarn: { run: 'yarn security', add: 'yarn add -D', script: 'yarn security, yarn security codeql' },
+  bun: { run: 'bun run security', add: 'bun add -d', script: 'bun run security, bun run security codeql' },
+};
+const MANAGER = MANAGERS[manager];
+/** how scanboard runs here, for the VS Code entries and the next steps */
+const runCommand = installedHere && hasPackageJson ? MANAGER.run : `npx -y @websolutespa/scanboard@${version}`;
 
 /** whether the docker command (not the engine: init needs none running) and its Scout plugin are installed */
 const dockerCli = () => spawnSync('docker', ['--version'], { encoding: 'utf8' }).status === 0;
@@ -138,11 +151,7 @@ if (!read(SUPPRESSIONS_FILE)) {
 // ---------- package.json script: only when the script can find scanboard (installed in the project)
 const pkgText = read('package.json');
 if (pkgText && !installedHere)
-  todo.push(
-    npmProject
-      ? 'To run scanboard from the project: npm i -D @websolutespa/scanboard, then scanboard init again (adds the script)'
-      : 'To run scanboard as pnpm security: pnpm add -D @websolutespa/scanboard, then scanboard init again (adds the script)',
-  );
+  todo.push(`To run scanboard as ${MANAGER.run}: ${MANAGER.add} @websolutespa/scanboard, then scanboard init again (adds the script)`);
 if (pkgText && installedHere) {
   const pkg = JSON.parse(pkgText) as { scripts?: Record<string, string> };
   if (!pkg.scripts?.security) {
@@ -151,9 +160,7 @@ if (pkgText && installedHere) {
       join(root, 'package.json'),
       `${JSON.stringify(pkg, null, indentOf(pkgText))}${eol(pkgText)}`.replace(/\n/g, eol(pkgText)),
     );
-    done.push(
-      `package.json: "security": "scanboard" (${npmProject ? 'npm run security, npm run security codeql' : 'pnpm security, pnpm security codeql'}, …)`,
-    );
+    done.push(`package.json: "security": "scanboard" (${MANAGER.script}, …)`);
   } else if (!pkg.scripts.security.includes('scanboard'))
     todo.push(`package.json already has a "security" script (${pkg.scripts.security}): point it to scanboard if you want`);
 }
@@ -205,7 +212,7 @@ if (launch === undefined) {
     `{\n  // scanboard: every entry updates the one report (${dataDir}/security/report.md)\n  "version": "0.2.0",\n  "configurations": [\n${entries}\n  ]\n}\n`,
   );
   done.push('.vscode/launch.json: created with the security entries');
-} else if (!launch.includes('pnpm security') && !launch.includes('npx scanboard') && !launch.includes('@websolutespa/scanboard')) {
+} else if (!Object.values(MANAGERS).some((m) => launch.includes(m.run)) && !launch.includes('@websolutespa/scanboard')) {
   todo.push(`.vscode/launch.json exists (and may hold comments): add these to "configurations" yourself:\n\n${entries}\n`);
 }
 

@@ -329,8 +329,18 @@ const AUDIT_SEVERITY: Record<AuditAdvisory['severity'], Severity> = {
   info: 'note',
 };
 
-/** `prodIds`: the advisories `pnpm audit --prod` also reports; the others reach only dev dependencies. */
-export function fromAudit(report: AuditReport, prodIds: Set<string>): SecurityFinding[] {
+/** How a transitive package is forced to a fixed version, per package manager. */
+const OVERRIDE: Record<'pnpm' | 'yarn' | 'bun', (name: string, version: string) => string> = {
+  pnpm: (name, version) => `add an override "${name}": "${version}" in pnpm-workspace.yaml`,
+  yarn: (name, version) => `add a resolution "${name}": "${version}" in package.json's "resolutions"`,
+  bun: (name, version) => `add an override "${name}": "${version}" in package.json's "overrides"`,
+};
+
+/**
+ * `prodIds`: the advisories `pnpm audit --prod` also reports; the others reach only dev dependencies. Yarn 1 to 3
+ * report the same way (src/yarn.mts): `manager` says which one, for the fix.
+ */
+export function fromAudit(report: AuditReport, prodIds: Set<string>, manager: 'pnpm' | 'yarn' = 'pnpm'): SecurityFinding[] {
   return Object.values(report.advisories ?? {}).map((a) => {
     const versions = [...new Set((a.findings ?? []).map((f) => f.version))];
     const paths = (a.findings ?? []).flatMap((f) => f.paths);
@@ -354,13 +364,101 @@ export function fromAudit(report: AuditReport, prodIds: Set<string>): SecurityFi
         ? `No patched version yet: check whether the vulnerable code is reachable here, or replace ${a.module_name}.`
         : isDirect
           ? `Upgrade ${a.module_name} to ${patched}.`
-          : `Upgrade the dependency that pulls it in (${direct.join(', ')}) to a release with ${a.module_name} ${patched}; if there's none yet, add an override "${a.module_name}": "${patched}" in pnpm-workspace.yaml and run the tests.`,
+          : `Upgrade the dependency that pulls it in (${direct.join(', ')}) to a release with ${a.module_name} ${patched}; if there's none yet, ${OVERRIDE[manager](a.module_name, patched)} and run the tests.`,
       url: a.url,
       details: [a.cves?.join(', '), a.vulnerable_versions ? `vulnerable: ${a.vulnerable_versions}` : '', paths.slice(0, 3).join(' · ')]
         .filter(Boolean)
         .join(' · '),
     };
   });
+}
+
+// ---------- the registry's bulk advisories: yarn 4 (src/yarn.mts), bun (src/bun.mts)
+
+/** One advisory on one package, with what the lockfile says about it. */
+export interface BulkAdvisory {
+  name: string;
+  /** the registry's advisory number */
+  id: number | string;
+  url?: string;
+  title: string;
+  severity: string;
+  /** the vulnerable versions */
+  range?: string;
+  cvss?: number;
+  cwe?: string[];
+  /** the installed versions it affects */
+  versions: string[];
+  /** the packages (and workspaces) that depend on it directly */
+  dependents: string[];
+}
+
+/** Bulk advisories as the same advisory and package's finding through npm or pnpm. */
+export const bulkKey = (a: Pick<BulkAdvisory, 'url' | 'id' | 'name'>) =>
+  `${/GHSA-[\w-]+$/.exec(a.url ?? '')?.[0] ?? `npm-${a.id}`}\0${a.name}`;
+
+/**
+ * Findings from yarn 4's or bun's report: one per advisory and package, with the same ID as npm's and pnpm's.
+ * `prodKeys`: the bulkKey of each advisory the production run also reports. `direct`: the workspaces' own
+ * dependencies; `parents`: package → those that depend on it (from the lockfile), to name the direct dependencies
+ * that pull a package in.
+ */
+export function fromBulkAudit(
+  advisories: BulkAdvisory[],
+  prodKeys: Set<string>,
+  graph: { direct: Set<string>; parents: Map<string, Set<string>> },
+  manager: 'yarn' | 'bun',
+): SecurityFinding[] {
+  const byId = new Map<string, SecurityFinding>();
+  for (const a of advisories) {
+    const key = bulkKey(a);
+    const id = idOf('audit', key);
+    if (byId.has(id)) continue;
+    const advisory = key.split('\0')[0];
+    const versions = [...new Set(a.versions)].sort(compareVersions);
+    const patched = fixedFromRange(a.range, versions);
+    // "<=4.17.23": the last vulnerable release, not the first fixed one
+    const after = patched ? undefined : /<=\s*v?(\d[\w.+-]*)\s*$/.exec(a.range?.split('||').at(-1) ?? '')?.[1];
+    const target = patched ? `${patched} or later` : after ? `a release after ${after}` : undefined;
+    const isDirect = graph.direct.has(a.name);
+    const via = directVia(a.name, a.dependents, graph);
+    const severity = a.severity.toLowerCase() as AuditAdvisory['severity'];
+    byId.set(id, {
+      id,
+      check: 'audit',
+      severity: AUDIT_SEVERITY[severity] ?? 'medium',
+      score: a.cvss || undefined,
+      area: prodKeys.has(key) ? 'prod-dependency' : 'dev-dependency',
+      rule: advisory,
+      title: a.title,
+      location: `${a.name}@${versions.join(', ') || '?'}`,
+      package: { name: a.name, version: versions.join(', '), ecosystem: 'npm', fixedIn: patched ?? (after && `>${after}`), via },
+      fixable: !!target,
+      fix: !target
+        ? `No patched version yet: check whether the vulnerable code is reachable here, or replace ${a.name}.`
+        : isDirect
+          ? `Upgrade ${a.name} to ${target}, then run the tests.`
+          : `Upgrade the dependency that pulls it in (${via.join(', ') || `${manager} why ${a.name}`}) to a release with ${a.name} ${target}; if there's none yet, ${OVERRIDE[manager](a.name, patched ? `^${patched}` : `>${after}`)}. Then run the tests.`,
+      url: a.url,
+      details: [a.range ? `vulnerable: ${a.range}` : '', a.cwe?.join(', ')].filter(Boolean).join(' · '),
+    });
+  }
+  return [...byId.values()];
+}
+
+/** Up the lockfile's dependents to the project's own dependencies that pull `name` in. */
+function directVia(name: string, dependents: string[], graph: { direct: Set<string>; parents: Map<string, Set<string>> }): string[] {
+  const found = new Set<string>();
+  const seen = new Set<string>([name]);
+  const queue = [...new Set([...dependents, ...(graph.parents.get(name) ?? [])])];
+  while (queue.length) {
+    const n = queue.shift()!;
+    if (seen.has(n)) continue;
+    seen.add(n);
+    if (graph.direct.has(n)) found.add(n);
+    else for (const p of graph.parents.get(n) ?? []) queue.push(p);
+  }
+  return [...found].sort();
 }
 
 // ---------- npm audit --json (npm 7+: report version 2)

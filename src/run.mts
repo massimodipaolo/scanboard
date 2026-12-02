@@ -10,7 +10,7 @@
  *   scanboard --save-baseline       # accept the current findings: --baseline then counts only the others
  *   scanboard --baseline            # exit 1 only for open findings not in the baseline (a pre-push hook)
  *
- *   audit    pnpm, npm, pip-audit, dotnet, composer: known vulnerabilities in the dependencies (production and dev, told apart)
+ *   audit    pnpm, npm, yarn, bun, pip-audit, dotnet, composer: known vulnerabilities in the dependencies (production and dev, told apart)
  *   eol      endoflife.date (eol.mts): runtimes, frameworks and base images past their end of life
  *   scout    Docker Scout: CVEs in the image (OS packages, Node, the npm packages it ships)
  *   trivy    Trivy (trivy.mts), the alternative to scout a config chooses: the same, free, nothing leaves the machine
@@ -75,6 +75,8 @@ import {
   byPriority,
   CHECKS,
   fromAudit,
+  fromBulkAudit,
+  bulkKey,
   mergeAudit,
   type PythonSource,
   type AuditPart,
@@ -107,6 +109,8 @@ import { dotnetVulnerabilities, isTestProject, type DotnetListReport } from './d
 import { compareRuns, countedForExit, knownFromResult, saveBaseline, type Baseline } from './changes.mjs';
 import { checkNpmReport, npmAdvisories, type NpmAuditReport, type PackageLock } from './npm.mjs';
 import { lookupOsv } from './osv.mjs';
+import { bunAdvisories, bunLockGraph, checkBunReport, parseBunLock, type BunLock } from './bun.mjs';
+import { yarnBerryAdvisories, yarnBerryGraph, yarnClassicReport, yarnNpm6Report } from './yarn.mjs';
 import { checkTrivyReport, TRIVY_CACHE_VOLUME, TRIVY_IMAGE, TRIVY_VERSION, trivyOs } from './trivy.mjs';
 import {
   isDevRequirements,
@@ -279,6 +283,20 @@ function npm(args: string[], logFile?: WriteStream, cwd = root) {
   if (execPath && /[\\/]npm[\\/]bin[\\/]npm-cli\.js$/i.test(execPath)) return run(process.execPath, [execPath, ...args], { logFile, cwd });
   if (process.platform !== 'win32') return run('npm', args, { logFile, cwd });
   return collect(spawn('cmd.exe', ['/d', '/s', '/c', 'npm', ...args], { ...spawnOptions, cwd }), { logFile });
+}
+/**
+ * yarn on PATH (on Windows a .cmd, through cmd.exe as pnpm). Corepack may download the version the project's
+ * packageManager names: without asking, since nothing reads the prompt. Yarn 2+'s telemetry off.
+ */
+function yarn(args: string[], logFile?: WriteStream, cwd = root) {
+  const env = { ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', YARN_ENABLE_TELEMETRY: '0' };
+  if (process.platform !== 'win32') return collect(spawn('yarn', args, { ...spawnOptions, cwd, env }), { logFile });
+  return collect(spawn('cmd.exe', ['/d', '/s', '/c', 'yarn', ...args], { ...spawnOptions, cwd, env }), { logFile });
+}
+/** bun on PATH (bun.exe, or npm's bun.cmd on Windows: through cmd.exe, as pnpm) */
+function bun(args: string[], logFile?: WriteStream, cwd = root) {
+  if (process.platform !== 'win32') return run('bun', args, { logFile, cwd });
+  return collect(spawn('cmd.exe', ['/d', '/s', '/c', 'bun', ...args], { ...spawnOptions, cwd }), { logFile });
 }
 /** Composer on PATH; on Windows its installer's composer.bat, which only cmd.exe starts (fixed arguments, as pnpm). */
 function composer(args: string[], logFile?: WriteStream, cwd = root) {
@@ -590,14 +608,14 @@ async function auditNode(p: ProjectSpec, logFile: WriteStream, many: boolean): P
   if (!existsSync(join(cwd, 'pnpm-lock.yaml'))) {
     const npmLock = ['package-lock.json', 'npm-shrinkwrap.json'].find((f) => existsSync(join(cwd, f)));
     if (npmLock) return auditNpm(p, npmLock, logFile, many);
-    const other = ['yarn.lock', 'bun.lock', 'bun.lockb'].find((f) => existsSync(join(cwd, f)));
+    if (existsSync(join(cwd, 'yarn.lock'))) return auditYarn(p, logFile, many);
+    const bunLock = ['bun.lock', 'bun.lockb'].find((f) => existsSync(join(cwd, f)));
+    if (bunLock) return auditBun(p, bunLock, logFile, many);
     return {
       project: label,
-      target: `dependencies in ${where}${other ?? 'package.json'}`,
+      target: `dependencies in ${where}package.json`,
       findings: [],
-      problem: other
-        ? `${label}: ${other}, only pnpm and npm projects are audited`
-        : `${label}: no lockfile (pnpm install or npm install writes one)`,
+      problem: `${label}: no lockfile (pnpm, npm, yarn or bun install writes one)`,
     };
   }
   const target = `dependencies in ${where}pnpm-lock.yaml`;
@@ -622,6 +640,141 @@ async function auditNode(p: ProjectSpec, logFile: WriteStream, many: boolean): P
   const findings = fromAudit(all as AuditReport, new Set(Object.keys((prod as AuditReport).advisories ?? {})));
   const version = (await pnpm(['--version'], undefined, cwd)).out;
   return { project: label, target, tool: `pnpm ${version}`, report: rel(report), findings };
+}
+
+/**
+ * yarn (src/yarn.mts): the one the project uses (corepack and its packageManager field, or a yarnPath), from
+ * yarn.lock alone. Yarn 1: `yarn audit`, then its production groups; yarn 2+: `yarn npm audit --all --recursive`,
+ * then `--environment production`. One after the other: yarn 2+ writes its install state.
+ */
+async function auditYarn(p: ProjectSpec, logFile: WriteStream, many: boolean): Promise<AuditPart> {
+  const dir = projectDir(p);
+  const cwd = join(root, dir);
+  const label = `node ${dir}`;
+  const target = `dependencies in ${dir === '.' ? '' : `${dir}/`}yarn.lock`;
+  const failed = (problem: string): AuditPart => ({
+    project: label,
+    target,
+    findings: [],
+    problem: many ? `${label}: ${problem}` : problem,
+  });
+  const v = await yarn(['--version'], undefined, cwd);
+  const major = Number(/^(\d+)\./.exec(v.out)?.[1]);
+  if (v.status !== 0 || !major) return failed(`yarn not found (corepack enable, or npm install -g yarn): ${tail(v.err || v.out)}`);
+  let lockText = '';
+  try {
+    lockText = readFileSync(join(cwd, 'yarn.lock'), 'utf8');
+  } catch {
+    // unreadable: yarn says so below
+  }
+  if (major === 1 && /^__metadata:/m.test(lockText))
+    return failed(
+      `yarn.lock is for yarn 2 or later, but yarn ${v.out} runs here: corepack enable (the project's packageManager picks the version)`,
+    );
+  const report = nodeReportFile(dir, many);
+  if (major === 1) {
+    const parse = async (args: string[]) => {
+      const r = await yarn(['audit', '--json', ...args], logFile, cwd);
+      const checked = yarnClassicReport(r.out);
+      return typeof checked === 'string' ? `yarn audit ${args.join(' ')}: ${checked} (exit ${r.status}): ${tail(r.err)}` : checked;
+    };
+    const all = await parse([]);
+    if (typeof all === 'string') return failed(all);
+    const prod = await parse(['--groups', 'dependencies', 'optionalDependencies']);
+    if (typeof prod === 'string') return failed(prod);
+    writeFileSync(report, JSON.stringify(all, null, 2));
+    const findings = fromAudit(all, new Set(Object.keys(prod.advisories ?? {})), 'yarn');
+    return { project: label, target, tool: `yarn ${v.out}`, report: rel(report), findings };
+  }
+  // yarn 2+ writes its install state (.yarn/install-state.gz): removed again unless the project had it
+  const yarnDir = join(cwd, '.yarn');
+  const state = join(yarnDir, 'install-state.gz');
+  const had = { dir: existsSync(yarnDir), state: existsSync(state) };
+  const berry = async (): Promise<AuditPart> => {
+    const audit = (args: string[]) => yarn(['npm', 'audit', '--json', '--all', '--recursive', ...args], logFile, cwd);
+    if (major < 4) {
+      const parse = async (args: string[]) => {
+        const r = await audit(args);
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(r.out);
+        } catch {
+          return `yarn npm audit ${args.join(' ')} gave no report (exit ${r.status}): ${tail(r.err || r.out)}`;
+        }
+        const checked = yarnNpm6Report(parsed);
+        return typeof checked === 'string' ? `yarn npm audit ${args.join(' ')}: ${checked}` : checked;
+      };
+      const all = await parse([]);
+      if (typeof all === 'string') return failed(all);
+      const prod = await parse(['--environment', 'production']);
+      if (typeof prod === 'string') return failed(prod);
+      writeFileSync(report, JSON.stringify(all, null, 2));
+      const findings = fromAudit(all, new Set(Object.keys(prod.advisories ?? {})), 'yarn');
+      return { project: label, target, tool: `yarn ${v.out}`, report: rel(report), findings };
+    }
+    const parse = async (args: string[]) => {
+      const r = await audit(args);
+      const checked = yarnBerryAdvisories(r.out, r.status);
+      return typeof checked === 'string' ? `yarn npm audit ${args.join(' ')}: ${checked}: ${tail(r.err || r.out)}` : checked;
+    };
+    const all = await parse([]);
+    if (typeof all === 'string') return failed(all);
+    const prod = await parse(['--environment', 'production']);
+    if (typeof prod === 'string') return failed(prod);
+    writeFileSync(report, JSON.stringify(all, null, 2));
+    const findings = fromBulkAudit(all, new Set(prod.map(bulkKey)), yarnBerryGraph(lockText), 'yarn');
+    return { project: label, target, tool: `yarn ${v.out}`, report: rel(report), findings };
+  };
+  try {
+    return await berry();
+  } finally {
+    if (!had.state) rmSync(state, { force: true });
+    if (!had.dir && existsSync(yarnDir) && !readdirSync(yarnDir).length) rmSync(yarnDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * bun (src/bun.mts): `bun audit --json`, then `--prod`; the installed versions and who pulls each package in from
+ * bun.lock (not from the binary bun.lockb: the findings then go without versions).
+ */
+async function auditBun(p: ProjectSpec, lockFile: string, logFile: WriteStream, many: boolean): Promise<AuditPart> {
+  const dir = projectDir(p);
+  const cwd = join(root, dir);
+  const label = `node ${dir}`;
+  const target = `dependencies in ${dir === '.' ? '' : `${dir}/`}${lockFile}`;
+  const failed = (problem: string): AuditPart => ({
+    project: label,
+    target,
+    findings: [],
+    problem: many ? `${label}: ${problem}` : problem,
+  });
+  const v = await bun(['--version'], undefined, cwd);
+  if (v.status !== 0) return failed(`bun not found (https://bun.sh): ${tail(v.err || v.out)}`);
+  let lock: BunLock | undefined;
+  try {
+    if (lockFile === 'bun.lock') lock = parseBunLock(readFileSync(join(cwd, lockFile), 'utf8'));
+  } catch {
+    // unreadable: the findings go without versions
+  }
+  const graph = bunLockGraph(lock);
+  const parse = async (args: string[]) => {
+    const r = await bun(['audit', '--json', ...args], logFile, cwd);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(r.out); // exits 1 when it finds something: the JSON tells
+    } catch {
+      return `bun audit ${args.join(' ')} gave no report (exit ${r.status}): ${tail(r.err || r.out)}`;
+    }
+    const checked = checkBunReport(parsed);
+    return typeof checked === 'string' ? `bun audit ${args.join(' ')}: ${checked}` : bunAdvisories(checked, graph);
+  };
+  const [all, prod] = await Promise.all([parse([]), parse(['--prod'])]);
+  if (typeof all === 'string') return failed(all);
+  if (typeof prod === 'string') return failed(prod);
+  const report = nodeReportFile(dir, many);
+  writeFileSync(report, JSON.stringify(all, null, 2));
+  const findings = fromBulkAudit(all, new Set(prod.map(bulkKey)), graph, 'bun');
+  return { project: label, target, tool: `bun ${v.out}`, report: rel(report), findings };
 }
 
 /** A node project's raw audit report: audit.json for one project (as in 0.2.0); several: one file each. */

@@ -6,10 +6,12 @@
  *   pnpm build && pnpm e2e:audit               # every case
  *   pnpm e2e:audit node-npm                     # some of them
  *
- * Needs the network (the registries answer the audits) and the tools of each case: npm; pnpm and the .NET SDK
- * (8 or later) for `mixed`; Composer 2.6 or later (and PHP) for `php-composer`. Counts aren't checked, since a newly published advisory adds findings: known advisories
- * are, with their IDs (a public API), area and package manager. The same npm advisory has the same ID through npm and
- * pnpm: both cases check `audit-aa7c1914`.
+ * Needs the network (the registries answer the audits) and the tools of each case: npm; yarn 1 for `node-yarn`;
+ * corepack enabled for `node-yarn-berry` (it fetches the yarn 4 its packageManager names); bun 1.2.15 or later for
+ * `node-bun`; pnpm and the .NET SDK (8 or later) for `mixed`; Composer 2.6 or later (and PHP) for `php-composer`.
+ * Counts aren't checked, since a newly published advisory adds findings: known advisories are, with their IDs (a
+ * public API), area and package manager. The same npm advisory has the same ID through npm, pnpm, yarn and bun: every
+ * node case checks `audit-aa7c1914`.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -41,6 +43,22 @@ const CASES: Case[] = [
       'audit-0755dbcf': { area: 'dev-dependency', ecosystem: 'npm', name: 'lodash' },
     },
   },
+  // the same dependencies through yarn 1, yarn 4 (corepack, from packageManager) and bun: the same IDs as npm's
+  ...(
+    [
+      ['node-yarn', /^yarn 1\./],
+      ['node-yarn-berry', /^yarn 4\./],
+      ['node-bun', /^bun 1\./],
+    ] as const
+  ).map(([sample, tool]): Case => ({
+    sample,
+    tools: [tool],
+    expect: {
+      'audit-7bd4dcd7': { area: 'prod-dependency', ecosystem: 'npm', name: 'express' },
+      'audit-aa7c1914': { area: 'prod-dependency', ecosystem: 'npm', name: 'qs' },
+      'audit-0755dbcf': { area: 'dev-dependency', ecosystem: 'npm', name: 'lodash' },
+    },
+  })),
   {
     sample: 'mixed',
     tools: [/pnpm \d+\./, /\.NET SDK \d+\./],

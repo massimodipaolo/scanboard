@@ -1,6 +1,6 @@
 # Every push to main: typecheck, Prettier and tests on Linux, Windows and macOS, on the oldest Node scanboard supports
 # and the current one; then the audit check end to end (test/e2e-audit.mts) on Linux and Windows, where spawning npm,
-# pnpm, dotnet and composer differs. Actions are pinned to commit SHAs (the tag in the comment).
+# pnpm, yarn, bun, dotnet and composer differs. Actions are pinned to commit SHAs (the tag in the comment).
 name: verify
 
 on:
@@ -66,6 +66,14 @@ jobs:
           php-version: '8.3'
           tools: composer:v2
           coverage: none
+      # the node-yarn-berry sample's packageManager names yarn 4: corepack fetches it (yarn's shim only, pnpm untouched);
+      # node-yarn, without one, gets yarn 1
+      - run: corepack enable yarn
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm e2e:audit
+        env:
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
