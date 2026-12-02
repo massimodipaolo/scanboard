@@ -13,6 +13,7 @@ import {
   detectProjects,
   findRoot,
   loadProject,
+  projectDir,
   repositoryFiles,
   type Project,
   type ProjectSpec,
@@ -25,7 +26,7 @@ type Level = 'ok' | 'note' | 'warn' | 'fail';
 const lines: { level: Level; what: string; detail: string }[] = [];
 const add = (level: Level, what: string, detail: string) => lines.push({ level, what, detail });
 const run = (cmd: string, args: string[]) => {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32' && cmd === 'pnpm' });
+  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32' && (cmd === 'pnpm' || cmd === 'npm') });
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? r.error?.message ?? '').trim() };
 };
 const firstLine = (s: string) => s.split(/\r?\n/)[0];
@@ -76,12 +77,33 @@ const major = Number(process.versions.node.split('.')[0]);
 add(major >= 22 ? 'ok' : 'fail', 'node', `${process.versions.node}${major >= 22 ? '' : ': scanboard needs 22 or later'}`);
 const git = run('git', ['--version']);
 add(git.ok ? 'ok' : 'fail', 'git', git.ok ? git.out : 'not found: every check needs it');
-// pnpm audits the node projects; none (or no audit): not needed
-const nodeProjects = !project || project.projects.some((p) => p.type === 'node');
+// the node projects' lockfiles decide who audits them: pnpm or npm; yarn and bun projects aren't audited
+const lockfileOf = (p: ProjectSpec) =>
+  ['pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'bun.lock', 'bun.lockb'].find((f) =>
+    existsSync(join(root, projectDir(p), f)),
+  );
+const nodeLocks = (project?.projects ?? []).filter((p) => p.type === 'node').map((p) => ({ p, lock: lockfileOf(p) }));
+const auditsWith = (tool: 'pnpm' | 'npm') =>
+  // no config to read: assume a pnpm project, as before npm support
+  uses('audit') &&
+  (!project ||
+    nodeLocks.some(({ lock }) => (tool === 'pnpm' ? lock === 'pnpm-lock.yaml' : /^(package-lock|npm-shrinkwrap)\.json$/.test(lock ?? ''))));
 const pnpm = run('pnpm', ['--version']);
 if (pnpm.ok) add('ok', 'pnpm', pnpm.out);
-else if (nodeProjects && uses('audit')) add('fail', 'pnpm', 'not found: the audit check needs it for the node projects (npm i -g pnpm)');
-else add('ok', 'pnpm', 'not found: not needed, no node project to audit');
+else if (auditsWith('pnpm')) add('fail', 'pnpm', 'not found: the audit check needs it for the pnpm projects (npm i -g pnpm)');
+else add('ok', 'pnpm', 'not found: not needed, no pnpm project to audit');
+if (project && auditsWith('npm')) {
+  const npm = run('npm', ['--version']);
+  const npmMajor = Number(npm.out.split('.')[0]);
+  if (!npm.ok) add('fail', 'npm', 'not found: the audit check needs it for the npm projects (it comes with Node)');
+  else if (npmMajor < 7) add('fail', 'npm', `${npm.out}: the audit check needs npm 7 or later (npm i -g npm)`);
+  else add('ok', 'npm', npm.out);
+}
+if (uses('audit'))
+  for (const { p, lock } of nodeLocks)
+    if (!lock) add('warn', 'lockfile', `node ${p.path}: none, so its dependencies aren't audited (pnpm install or npm install writes one)`);
+    else if (/^(yarn\.lock|bun\.lockb?)$/.test(lock))
+      add('note', 'lockfile', `node ${p.path}: ${lock}, not audited: only pnpm and npm projects are`);
 
 // uv and pip-audit audit the python projects (a Pipfile.lock needs only pip-audit)
 if (project?.projects.some((p) => p.type === 'python') && uses('audit')) {

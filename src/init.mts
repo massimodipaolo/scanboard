@@ -6,8 +6,8 @@
  *   scanboard.suppressions.json  accepted findings, with their reasons
  *   package.json                 "security": "scanboard", when scanboard is installed in the project
  *
- * Installed in the project (a dev dependency), scanboard runs as `pnpm security` and its schemas are read from
- * node_modules; otherwise (a repository without Node, or run through npx) the VS Code entries use
+ * Installed in the project (a dev dependency), scanboard runs as `pnpm security` (`npx scanboard` in an npm project)
+ * and its schemas are read from node_modules; otherwise (a repository without Node, or run through npx) the VS Code entries use
  * `npx -y @websolutespa/scanboard@<this version>` and the schemas a URL pinned to this version.
  *   .env.example                 the optional SEMGREP_APP_TOKEN
  *   .vscode/launch.json          Run and Debug entries: created if missing, else printed to paste (it holds comments)
@@ -65,8 +65,15 @@ const installedHere = existsSync(join(root, 'node_modules', '@websolutespa', 'sc
 const schemaUrl = (file: string) =>
   installedHere ? `./node_modules/@websolutespa/scanboard/${file}` : `https://unpkg.com/@websolutespa/scanboard@${version}/${file}`;
 const hasPackageJson = existsSync(join(root, 'package.json'));
-/** how scanboard runs here, for the VS Code entries and the next steps */
-const runCommand = installedHere && hasPackageJson ? 'pnpm security' : `npx -y @websolutespa/scanboard@${version}`;
+/** an npm project (its lockfile at the root): npm commands instead of pnpm's */
+const npmProject =
+  !existsSync(join(root, 'pnpm-lock.yaml')) && ['package-lock.json', 'npm-shrinkwrap.json'].some((f) => existsSync(join(root, f)));
+/**
+ * how scanboard runs here, for the VS Code entries and the next steps. npm: npx runs the installed one (`npm run
+ * security --build` would take --build as npm's own setting).
+ */
+const runCommand =
+  installedHere && hasPackageJson ? (npmProject ? 'npx scanboard' : 'pnpm security') : `npx -y @websolutespa/scanboard@${version}`;
 
 // ---------- scanboard.config.json
 if (!read(CONFIG_FILE)) {
@@ -120,7 +127,11 @@ if (!read(SUPPRESSIONS_FILE)) {
 // ---------- package.json script: only when the script can find scanboard (installed in the project)
 const pkgText = read('package.json');
 if (pkgText && !installedHere)
-  todo.push('To run scanboard as pnpm security: pnpm add -D @websolutespa/scanboard, then scanboard init again (adds the script)');
+  todo.push(
+    npmProject
+      ? 'To run scanboard from the project: npm i -D @websolutespa/scanboard, then scanboard init again (adds the script)'
+      : 'To run scanboard as pnpm security: pnpm add -D @websolutespa/scanboard, then scanboard init again (adds the script)',
+  );
 if (pkgText && installedHere) {
   const pkg = JSON.parse(pkgText) as { scripts?: Record<string, string> };
   if (!pkg.scripts?.security) {
@@ -129,7 +140,9 @@ if (pkgText && installedHere) {
       join(root, 'package.json'),
       `${JSON.stringify(pkg, null, indentOf(pkgText))}${eol(pkgText)}`.replace(/\n/g, eol(pkgText)),
     );
-    done.push('package.json: "security": "scanboard" (pnpm security, pnpm security codeql, …)');
+    done.push(
+      `package.json: "security": "scanboard" (${npmProject ? 'npm run security, npm run security codeql' : 'pnpm security, pnpm security codeql'}, …)`,
+    );
   } else if (!pkg.scripts.security.includes('scanboard'))
     todo.push(`package.json already has a "security" script (${pkg.scripts.security}): point it to scanboard if you want`);
 }
@@ -179,7 +192,7 @@ if (launch === undefined) {
     `{\n  // scanboard: every entry updates the one report (${dataDir}/security/report.md)\n  "version": "0.2.0",\n  "configurations": [\n${entries}\n  ]\n}\n`,
   );
   done.push('.vscode/launch.json: created with the security entries');
-} else if (!launch.includes('pnpm security') && !launch.includes('@websolutespa/scanboard')) {
+} else if (!launch.includes('pnpm security') && !launch.includes('npx scanboard') && !launch.includes('@websolutespa/scanboard')) {
   todo.push(`.vscode/launch.json exists (and may hold comments): add these to "configurations" yourself:\n\n${entries}\n`);
 }
 

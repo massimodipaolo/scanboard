@@ -7,7 +7,7 @@
  *   scanboard --report-only         # no scan: rebuild the report from the last results (after editing suppressions)
  *   scanboard --open                # then open report.html in the browser (also with --report-only)
  *
- *   audit    pnpm audit: known vulnerabilities in the dependencies (production and dev, told apart)
+ *   audit    pnpm, npm, pip-audit, dotnet: known vulnerabilities in the dependencies (production and dev, told apart)
  *   scout    Docker Scout: CVEs in the image (OS packages, Node, the npm packages it ships)
  *   secrets  gitleaks (gitleaks.mts): git history, working tree and image, including own .env values
  *   semgrep  Semgrep registry rulesets on the sources, in Docker (semgrep.mts)
@@ -73,6 +73,7 @@ import {
   fromGitleaks,
   fromScout,
   fromDotnetAudit,
+  fromNpmAudit,
   fromPipAudit,
   fromSemgrep,
   renderReport,
@@ -86,6 +87,7 @@ import {
   type SuppressionCheck,
 } from './findings.mjs';
 import { dotnetVulnerabilities, isTestProject, type DotnetListReport } from './dotnet.mjs';
+import { checkNpmReport, npmAdvisories, type NpmAuditReport, type PackageLock } from './npm.mjs';
 import { lookupOsv } from './osv.mjs';
 import {
   isDevRequirements,
@@ -225,6 +227,16 @@ function pnpm(args: string[], logFile?: WriteStream, cwd = root) {
     return run(execPath, args, { logFile, cwd });
   if (process.platform !== 'win32') return run('pnpm', args, { logFile, cwd });
   return collect(spawn('cmd.exe', ['/d', '/s', '/c', 'pnpm', ...args], { ...spawnOptions, cwd }), { logFile });
+}
+/**
+ * npm: the CLI running this script when started by npm (`npm run`, `npx`, `npm exec` set npm_execpath to its
+ * npm-cli.js), else the one on PATH, through cmd.exe on Windows (a .cmd), as pnpm.
+ */
+function npm(args: string[], logFile?: WriteStream, cwd = root) {
+  const execPath = process.env.npm_execpath;
+  if (execPath && /[\\/]npm[\\/]bin[\\/]npm-cli\.js$/i.test(execPath)) return run(process.execPath, [execPath, ...args], { logFile, cwd });
+  if (process.platform !== 'win32') return run('npm', args, { logFile, cwd });
+  return collect(spawn('cmd.exe', ['/d', '/s', '/c', 'npm', ...args], { ...spawnOptions, cwd }), { logFile });
 }
 /** Quick commands whose answer is needed before going on (git, docker inspect): blocking is fine. */
 function runSync(cmd: string, args: string[]) {
@@ -475,22 +487,30 @@ async function auditPython(p: ProjectSpec, logFile: WriteStream): Promise<AuditP
   };
 }
 
-/** pnpm audit in the project's folder: all dependencies, then --prod to tell production from dev ones. */
+/**
+ * A node project, with the package manager its lockfile belongs to: pnpm-lock.yaml → pnpm audit, package-lock.json
+ * (or npm-shrinkwrap.json) → npm audit. Each runs twice in the project's folder: all dependencies, then production
+ * ones only, to tell them apart.
+ */
 async function auditNode(p: ProjectSpec, logFile: WriteStream, many: boolean): Promise<AuditPart> {
   const dir = projectDir(p);
   const cwd = join(root, dir);
   const label = `node ${dir}`;
   const where = dir === '.' ? '' : `${dir}/`;
-  const target = `dependencies in ${where}pnpm-lock.yaml`;
   if (!existsSync(join(cwd, 'pnpm-lock.yaml'))) {
-    const other = ['package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb'].find((f) => existsSync(join(cwd, f)));
+    const npmLock = ['package-lock.json', 'npm-shrinkwrap.json'].find((f) => existsSync(join(cwd, f)));
+    if (npmLock) return auditNpm(p, npmLock, logFile, many);
+    const other = ['yarn.lock', 'bun.lock', 'bun.lockb'].find((f) => existsSync(join(cwd, f)));
     return {
       project: label,
       target: `dependencies in ${where}${other ?? 'package.json'}`,
       findings: [],
-      problem: other ? `${label}: ${other}, only pnpm projects are audited` : `${label}: no pnpm-lock.yaml (pnpm install writes it)`,
+      problem: other
+        ? `${label}: ${other}, only pnpm and npm projects are audited`
+        : `${label}: no lockfile (pnpm install or npm install writes one)`,
     };
   }
+  const target = `dependencies in ${where}pnpm-lock.yaml`;
   const parse = async (args: string[]): Promise<AuditReport | string> => {
     const r = await pnpm(['audit', '--json', ...args], logFile, cwd);
     let report: unknown;
@@ -507,12 +527,59 @@ async function auditNode(p: ProjectSpec, logFile: WriteStream, many: boolean): P
   const [all, prod] = await Promise.all([parse([]), parse(['--prod'])]);
   for (const r of [all, prod])
     if (typeof r === 'string') return { project: label, target, findings: [], problem: many ? `${label}: ${r}` : r };
-  // one project: audit.json as in 0.2.0; several: one file each
-  const report = join(out, many ? `audit-node-${dir === '.' ? 'root' : dir.replace(/[^\w.-]+/g, '-')}.json` : 'audit.json');
+  const report = nodeReportFile(dir, many);
   writeFileSync(report, JSON.stringify(all, null, 2));
   const findings = fromAudit(all as AuditReport, new Set(Object.keys((prod as AuditReport).advisories ?? {})));
   const version = (await pnpm(['--version'], undefined, cwd)).out;
   return { project: label, target, tool: `pnpm ${version}`, report: rel(report), findings };
+}
+
+/** A node project's raw audit report: audit.json for one project (as in 0.2.0); several: one file each. */
+const nodeReportFile = (dir: string, many: boolean) => join(out, many ? `audit-node-${slugOf(dir)}.json` : 'audit.json');
+
+/**
+ * npm audit (npm 7+), all dependencies and then --omit=dev, from the lockfile alone (no node_modules needed);
+ * package-lock.json gives the installed versions npm's report leaves out.
+ */
+async function auditNpm(p: ProjectSpec, lockFile: string, logFile: WriteStream, many: boolean): Promise<AuditPart> {
+  const dir = projectDir(p);
+  const cwd = join(root, dir);
+  const label = `node ${dir}`;
+  const target = `dependencies in ${dir === '.' ? '' : `${dir}/`}${lockFile}`;
+  const failed = (problem: string): AuditPart => ({
+    project: label,
+    target,
+    findings: [],
+    problem: many ? `${label}: ${problem}` : problem,
+  });
+  const parse = async (args: string[]): Promise<NpmAuditReport | string> => {
+    const what = ['npm audit', ...args].join(' ');
+    const r = await npm(['audit', '--json', ...args], logFile, cwd);
+    if (r.status === null) return `npm not found: ${r.err}`;
+    let report: unknown;
+    try {
+      report = JSON.parse(r.out); // exits 1 when it finds something: the JSON tells
+    } catch {
+      return `${what} gave no report (exit ${r.status}): ${tail(r.err || r.out)}`;
+    }
+    const checked = checkNpmReport(report);
+    return typeof checked === 'string' ? `${what}: ${checked}` : checked;
+  };
+  // --include=dev: an .npmrc with omit=dev would otherwise leave the dev dependencies out of "all"
+  const [all, prod] = await Promise.all([parse(['--include=dev']), parse(['--omit=dev'])]);
+  if (typeof all === 'string') return failed(all);
+  if (typeof prod === 'string') return failed(prod);
+  let lock: PackageLock | undefined;
+  try {
+    lock = JSON.parse(readFileSync(join(cwd, lockFile), 'utf8')) as PackageLock;
+  } catch {
+    // unreadable: the findings go without installed versions
+  }
+  const report = nodeReportFile(dir, many);
+  writeFileSync(report, JSON.stringify(all, null, 2));
+  const findings = fromNpmAudit(all, new Set(npmAdvisories(prod).map((a) => a.source)), lock);
+  const version = (await npm(['--version'], undefined, cwd)).out;
+  return { project: label, target, tool: `npm ${version}`, report: rel(report), findings };
 }
 
 const runScout: Runner = async (logFile) => {

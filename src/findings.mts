@@ -11,6 +11,7 @@ import type { Finding as CodeqlFinding } from './codeql-report.mjs';
 import { ALL_CHECKS, DEFAULTS, type ScanboardConfig } from './config.mjs';
 import { compareVersions, lowestAbove, osvFixed, osvSeverity, type OsvInfo } from './osv.mjs';
 import type { DotnetVulnerability } from './dotnet.mjs';
+import { directDependents, fixedFromRange, installedVersions, type NpmAuditReport, type PackageLock } from './npm.mjs';
 import { normalizeName, type PipAuditReport } from './python.mjs';
 
 export const CHECKS = ALL_CHECKS;
@@ -267,7 +268,7 @@ export function fromGitleaks(r: GitleaksResults, areas?: Areas): SecurityFinding
   );
 }
 
-// ---------- pnpm audit --json (npm audit v1 format)
+// ---------- pnpm audit --json (npm 6's report format)
 
 export interface AuditAdvisory {
   id: number;
@@ -327,6 +328,64 @@ export function fromAudit(report: AuditReport, prodIds: Set<string>): SecurityFi
         .join(' · '),
     };
   });
+}
+
+// ---------- npm audit --json (npm 7+: report version 2)
+
+/**
+ * Findings from npm's report (src/npm.mts), one per advisory and package, with the same ID as pnpm's for the same
+ * advisory and package: a project that moves from one to the other keeps its suppressions. `prodSources`: the
+ * advisories `npm audit --omit=dev` also reports. `lock`: package-lock.json, for the installed versions.
+ */
+export function fromNpmAudit(report: NpmAuditReport, prodSources: Set<number>, lock: PackageLock | undefined): SecurityFinding[] {
+  const byId = new Map<string, SecurityFinding>();
+  for (const entry of Object.values(report.vulnerabilities)) {
+    for (const a of entry.via) {
+      if (typeof a !== 'object') continue; // a vulnerable dependency: its own entry has the advisory
+      const v = report.vulnerabilities[a.name] ?? entry;
+      const name = a.name;
+      const advisory = /GHSA-[\w-]+$/.exec(a.url ?? '')?.[0] ?? `npm-${a.source}`;
+      const id = idOf('audit', `${advisory}\0${name}`);
+      if (byId.has(id)) continue;
+      const versions = installedVersions(lock, v.nodes ?? []);
+      const fix = typeof v.fixAvailable === 'object' ? v.fixAvailable : undefined;
+      const patched = fixedFromRange(a.range, versions) ?? (fix?.name === name ? fix.version : undefined);
+      const direct = directDependents(report, name);
+      const via = direct.length || !fix || fix.name === name ? direct : [fix.name];
+      const major = fix?.isSemVerMajor ? ' (a new major version: read its changelog)' : '';
+      const override = patched ? `; if there's none yet, add an override "${name}": "^${patched}" in package.json's "overrides"` : '';
+      byId.set(id, {
+        id,
+        check: 'audit',
+        severity: AUDIT_SEVERITY[a.severity] ?? 'medium',
+        score: a.cvss?.score || undefined,
+        area: prodSources.has(a.source) ? 'prod-dependency' : 'dev-dependency',
+        rule: advisory,
+        title: a.title,
+        location: `${name}@${versions.join(', ') || '?'}`,
+        package: { name, version: versions.join(', '), ecosystem: 'npm', fixedIn: patched, via },
+        fixable: !!patched || !!v.fixAvailable,
+        fix: v.isDirect
+          ? patched
+            ? `Upgrade ${name} to ${patched} or later${fix?.name === name ? major : ''}, then run the tests.`
+            : v.fixAvailable
+              ? `Upgrade ${name} (npm audit fix finds the version), then run the tests.`
+              : `No patched version yet: check whether the vulnerable code is reachable here, or replace ${name}.`
+          : fix && fix.name !== name
+            ? `Upgrade ${fix.name} to ${fix.version}${major}, which brings a fixed ${name}${patched ? ` (${patched} or later)` : ''}. Then run the tests.`
+            : fix || v.fixAvailable === true
+              ? `Run npm audit fix${fix?.isSemVerMajor ? ' --force' : ''}: it updates ${name}${fix ? ` to ${fix.version}` : ''} within the ranges its dependents allow${major}. Then run the tests.`
+              : patched
+                ? `Upgrade the dependency that pulls it in (${via.join(', ') || `npm ls ${name}`}) to a release with ${name} ${patched} or later${override}. Then run the tests.`
+                : `No patched version yet: check whether the vulnerable code is reachable here, or replace ${name}.`,
+        url: a.url,
+        details: [a.range ? `vulnerable: ${a.range}` : '', a.cwe?.join(', '), (v.nodes ?? []).slice(0, 3).join(' · ')]
+          .filter(Boolean)
+          .join(' · '),
+      });
+    }
+  }
+  return [...byId.values()];
 }
 
 // ---------- pip-audit (a python project's pinned list), with OSV for what it leaves out
@@ -641,7 +700,7 @@ export function byPriority(a: SecurityFinding, b: SecurityFinding): number {
 // ---------- Markdown report
 
 export const CHECK_LABEL: Record<Check, string> = {
-  audit: 'pnpm audit',
+  audit: 'dependency audit',
   scout: 'Docker Scout',
   secrets: 'gitleaks',
   semgrep: 'Semgrep',

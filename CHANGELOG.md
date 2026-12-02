@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+
+- **npm projects in `audit`.** A node project with `package-lock.json` (or `npm-shrinkwrap.json`) is audited with
+  `npm audit --json` (npm 7 or later), all dependencies and then `--omit=dev` to tell production from dev ones, from
+  the lockfile alone. npm's report has no installed versions, paths or patched versions: the versions come from
+  `package-lock.json`, the fixed version from the advisory's vulnerable range or npm's `fixAvailable`, and the direct
+  dependency that pulls a package in from the report's `effects`. The fix follows npm: the version to install, the
+  direct dependency to upgrade, `npm audit fix` (`--force` only past a major version), or an `overrides` entry. The
+  same advisory on the same package has the **same finding ID as with pnpm**, so suppressions survive a move from one
+  to the other. pnpm still wins when a folder has both lockfiles; yarn and bun projects are still reported as not
+  supported.
+- `test/fixtures/node-npm`: an npm sample (`pnpm fixtures node-npm`), and recorded `npm audit` output in
+  `test/samples/`.
+
+### Changed
+
+- The audit check's label in the reports is "dependency audit" (it was "pnpm audit", also for Python and .NET).
+- `scanboard doctor` asks for pnpm only when a pnpm project needs it, checks npm (7 or later) for npm projects, and
+  says which node projects have no lockfile, or a yarn or bun one, and so aren't audited.
+- `scanboard init` in an npm project (`package-lock.json` at the root, no `pnpm-lock.yaml`): `npx scanboard` in the
+  VS Code entries and next steps, `npm i -D` in the install hint.
+
 ## 0.3.2
 
 ### Fixed

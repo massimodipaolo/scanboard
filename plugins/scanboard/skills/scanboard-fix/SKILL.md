@@ -1,6 +1,6 @@
 ---
 name: scanboard-fix
-description: Work through the findings of scanboard (`<dataDir>/security/findings.json`) in this repository, whether its projects are Node (pnpm), Python or .NET - fix each one with a test, re-scan to confirm it is gone, commit it on a branch, or suppress it with a justified reason, and escalate what only a human can decide (secret rotation, risk acceptance). Use when the user asks to fix, triage or resolve security findings, CodeQL / Semgrep / gitleaks / pnpm audit / pip-audit / NuGet vulnerability / Docker Scout alerts, or runs /scanboard-fix (optionally with finding IDs, a check name, or a severity).
+description: Work through the findings of scanboard (`<dataDir>/security/findings.json`) in this repository, whether its projects are Node (pnpm or npm), Python or .NET - fix each one with a test, re-scan to confirm it is gone, commit it on a branch, or suppress it with a justified reason, and escalate what only a human can decide (secret rotation, risk acceptance). Use when the user asks to fix, triage or resolve security findings, CodeQL / Semgrep / gitleaks / pnpm audit / npm audit / pip-audit / NuGet vulnerability / Docker Scout alerts, or runs /scanboard-fix (optionally with finding IDs, a check name, or a severity).
 ---
 
 # scanboard-fix
@@ -12,8 +12,9 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
 - `scanboard.config.json`: `dataDir` is where the scanners write (default `.scanboard`). Below, `<dataDir>` means
   that folder. `projects` lists the repository's projects (`node`, `python`, `dotnet`) and their folders; without
   it, scanboard detects them (`scanboard doctor` lists them).
-- How scanboard runs here: the `security` script in `package.json` (`pnpm security`); else `pnpm exec scanboard`
-  when it's installed in the project; else the pinned command in `.vscode/launch.json`
+- How scanboard runs here: the `security` script in `package.json` (`pnpm security`; in an npm project, one with
+  `package-lock.json`, `npx scanboard`, since `npm run` takes `--flags` as its own); else `pnpm exec scanboard` (npm:
+  `npx scanboard`) when it's installed in the project; else the pinned command in `.vscode/launch.json`
   (`npx -y @websolutespa/scanboard@<version>`). Below, `scanboard` means whichever it is.
 - How this project verifies a change: a `verify` script, Makefile target or documented command if it has one; else
   per project, node: its typecheck, lint and test scripts; python: its test runner (usually `uv run pytest`, or
@@ -126,9 +127,15 @@ By kind:
 
 - **Dependencies (audit; scout's npm, PyPI and NuGet packages),** in the project's folder, by ecosystem. Then
   verify, and any check the project's docs ask for after a dependency change.
-  - **npm (pnpm).** Direct: `pnpm up <pkg>@<fixed>`. Transitive: upgrade the direct dependency in `package.via` if a
-    release carries the fix; else a pnpm override (`overrides:` in `pnpm-workspace.yaml`, or `pnpm.overrides` in
-    `package.json`, wherever the project keeps them), with a comment naming the advisory. Then `pnpm install`.
+  - **npm packages, pnpm project** (`pnpm-lock.yaml`). Direct: `pnpm up <pkg>@<fixed>`. Transitive: upgrade the
+    direct dependency in `package.via` if a release carries the fix; else a pnpm override (`overrides:` in
+    `pnpm-workspace.yaml`, or `pnpm.overrides` in `package.json`, wherever the project keeps them), with a comment
+    naming the advisory. Then `pnpm install`.
+  - **npm packages, npm project** (`package-lock.json`). The finding's `fix` follows npm's own `fixAvailable`. Direct:
+    `npm install <pkg>@<fixed>` (`-D` for a dev dependency). Transitive: upgrade the direct dependency the fix names
+    (or in `package.via`); when the fix says `npm audit fix`, run it (with `--force` only when it says so: a major
+    upgrade, read its changelog first); else an entry in `overrides` in `package.json`, named in the commit message
+    since JSON has no comments. Then `npm install`.
   - **PyPI.** With `uv.lock`: `uv lock --upgrade-package <pkg>`; if a constraint in `pyproject.toml` holds it back,
     raise it (a direct dependency), or add `"<pkg>>=<fixed>"` to `[tool.uv] constraint-dependencies` with a comment
     naming the advisory (a transitive one); then `uv sync`. Requirements files: raise the pin in the file that holds

@@ -382,5 +382,6 @@ Stored so that **no tool recognises them where they sit**, then assembled into a
 2. **`api.osv.dev`:** called with advisory IDs only, cached for 7 days, offline-safe.
 3. **Repositories without Node:** `npx -y @websolutespa/scanboard@<version>`, pinned; a global install works too
    but isn't what `init` writes.
-4. **npm / yarn / bun:** not audited in 0.3.0; `audit` supports pnpm only for Node, others are reported as skipped.
+4. **npm / yarn / bun:** not audited in 0.3.0; `audit` supports pnpm only for Node, others are reported as skipped. npm
+   projects are audited since (see the CHANGELOG); yarn and bun still aren't.
 5. **Sample projects:** in this repository, under `test/fixtures/`, stored as described in "Sample projects" above.

@@ -5,18 +5,18 @@
 [![node](https://img.shields.io/node/v/@websolutespa/scanboard)](#requirements-and-licences)
 [![MIT](https://img.shields.io/npm/l/@websolutespa/scanboard)](LICENSE)
 
-On-demand security checks for **Node (pnpm), Python and .NET** projects, and repositories that mix them, with or
+On-demand security checks for **Node (pnpm or npm), Python and .NET** projects, and repositories that mix them, with or
 without Docker: five scanners in parallel, **one board** of every open finding, most urgent first, each with its
 fix. A Claude Code skill (`scanboard-fix`) then turns the findings into tested fixes, justified suppressions or
 escalations.
 
-| Check     | Tool                                                  | Looks at                                       | Finds                                                                             |
-| --------- | ----------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------- |
-| `audit`   | `pnpm audit` · uv + pip-audit · `dotnet list package` | each project's lockfile or packages            | published advisories for the dependencies, production and dev told apart          |
-| `scout`   | Docker Scout                                          | the built image                                | CVEs in OS packages and every npm, PyPI or NuGet package the image ships          |
-| `secrets` | gitleaks                                              | git history, working tree, image               | secrets outside `.env*`: committed, in build output or logs, baked into the image |
-| `semgrep` | Semgrep (in Docker)                                   | the sources, Dockerfiles                       | insecure patterns and configuration, from the registry rulesets                   |
-| `codeql`  | CodeQL                                                | the sources: JavaScript/TypeScript, Python, C# | vulnerable data flows: injection, unsafe file or network use, …                   |
+| Check     | Tool                                                                 | Looks at                                       | Finds                                                                             |
+| --------- | -------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------- |
+| `audit`   | `pnpm audit` or `npm audit` · uv + pip-audit · `dotnet list package` | each project's lockfile or packages            | published advisories for the dependencies, production and dev told apart          |
+| `scout`   | Docker Scout                                                         | the built image                                | CVEs in OS packages and every npm, PyPI or NuGet package the image ships          |
+| `secrets` | gitleaks                                                             | git history, working tree, image               | secrets outside `.env*`: committed, in build output or logs, baked into the image |
+| `semgrep` | Semgrep (in Docker)                                                  | the sources, Dockerfiles                       | insecure patterns and configuration, from the registry rulesets                   |
+| `codeql`  | CodeQL                                                               | the sources: JavaScript/TypeScript, Python, C# | vulnerable data flows: injection, unsafe file or network use, …                   |
 
 It's a developer tool, run when you choose (before a push, after a dependency update), not a CI gate. A full run
 takes as long as the slowest check: Semgrep or CodeQL, a few minutes.
@@ -32,6 +32,9 @@ pnpm exec scanboard doctor    # what each check needs on this machine
 pnpm security                 # every check, one report
 ```
 
+With npm: `npm i -D @websolutespa/scanboard`, then `npx scanboard init`, `npx scanboard doctor` and `npx scanboard`
+(`init` writes the VS Code entries with `npx scanboard` in a project with `package-lock.json`).
+
 The package has no runtime dependencies. In a Docker image it's only installed in the build stage with the other
 dev dependencies, and never shipped if the image keeps only production dependencies or Next's standalone output.
 
@@ -39,9 +42,9 @@ dev dependencies, and never shipped if the image keeps only production dependenc
 machine, through npx, pinned to a version:
 
 ```bash
-npx -y @websolutespa/scanboard@0.3.2 init     # the VS Code entries it writes use this same command
-npx -y @websolutespa/scanboard@0.3.2 doctor
-npx -y @websolutespa/scanboard@0.3.2          # every check, one report
+npx -y @websolutespa/scanboard@0.4.0 init     # the VS Code entries it writes use this same command
+npx -y @websolutespa/scanboard@0.4.0 doctor
+npx -y @websolutespa/scanboard@0.4.0          # every check, one report
 ```
 
 `@latest` works for a quick try. Pinning keeps everyone on the same version and runs a new release only when you
@@ -89,7 +92,8 @@ scanboard init [--plugin | --skill]
 scanboard doctor
 ```
 
-With `init`'s script, `pnpm security <check> …` is the same as `scanboard <check> …`.
+With `init`'s script, `pnpm security <check> …` is the same as `scanboard <check> …` (with npm, `npx scanboard <check> …`:
+`npm run security --build` would take `--build` as npm's own setting).
 
 **Exit code:** `0` no open findings · `1` open findings · `2` a check that was asked for failed or was already
 running, the build failed, or a usage error. When running everything, a check whose tool is missing (no Docker, no
@@ -186,9 +190,12 @@ A typo is an error, not a silent default: an unknown setting stops every command
 
 - **audit**, once per project, merged into one check (the same advisory on the same package in two projects is one
   finding, a production dependency if either says so):
-  - **node:** `pnpm audit --json`, with and without `--prod`, in the project's folder. The fix names the version, or
-    the direct dependency to upgrade, or a pnpm override. Only pnpm projects are audited (an npm, yarn or bun
-    lockfile is reported as not supported).
+  - **node:** by the project's lockfile, in its folder. `pnpm-lock.yaml`: `pnpm audit --json`, with and without
+    `--prod`. `package-lock.json` (or `npm-shrinkwrap.json`): `npm audit --json` (npm 7 or later), with and without
+    `--omit=dev`, from the lockfile alone (no `node_modules` needed), with the installed versions read from it. The
+    fix names the version, or the direct dependency to upgrade (npm's `fixAvailable`), or an override (pnpm's, or
+    `overrides` in `package.json`). The same advisory on the same package has the same finding ID with either tool.
+    yarn and bun projects aren't audited (reported as not supported).
   - **python:** uv makes a fully pinned list, pip-audit audits it without resolving anything
     (`--no-deps --disable-pip`). From `uv.lock`: `uv export` with all groups, and without them for production;
     from `Pipfile.lock`: its `default` and `develop` sections, read directly; from requirements files and a plain
@@ -253,7 +260,7 @@ is package names and versions, advisory IDs, and Scout's package identifiers.
 
 | Check                   | Sends                                                                                                                                                                               | To                                                      |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `audit`, node           | each dependency's name and version (`pnpm audit`)                                                                                                                                   | the npm registry pnpm uses                              |
+| `audit`, node           | each dependency's name and version (`pnpm audit`, `npm audit`)                                                                                                                      | the npm registry pnpm or npm uses                       |
 | `audit`, python         | package names and versions (uv resolving requirements files or `pyproject.toml`; pip-audit's vulnerability lookup)                                                                  | PyPI, or the index uv is configured with                |
 | `audit`, dotnet         | package names and versions (`dotnet restore`, `dotnet list package --vulnerable`); .NET's telemetry off                                                                             | the NuGet feeds the projects use                        |
 | `audit`, python, dotnet | advisory IDs only, never a package list, to fill in severities and fixed versions (cached 7 days)                                                                                   | [OSV](https://osv.dev)                                  |
@@ -268,16 +275,16 @@ written locally, and the HTML report loads nothing from the network.
 
 ## Requirements and licences
 
-| Tool           | Needed for                  | Licence / cost                                                                                            |
-| -------------- | --------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Node ≥ 22, git | everything                  | free                                                                                                      |
-| pnpm           | audit of node projects      | free                                                                                                      |
-| uv, pip-audit  | audit of python projects    | free (MIT / Apache-2.0); e.g. `pipx install uv pip-audit`                                                 |
-| .NET SDK ≥ 8   | audit of dotnet projects    | free (MIT)                                                                                                |
-| Docker         | scout, semgrep, image scans | Docker Desktop needs a paid subscription for commercial use in larger companies; check yours covers Scout |
-| gitleaks       | secrets                     | MIT                                                                                                       |
-| Semgrep        | semgrep                     | CLI and community registry rules free; Pro rules and engine paid                                          |
-| CodeQL CLI     | codeql                      | free only for open-source code; **anything else needs GitHub Code Security** (see below)                  |
+| Tool            | Needed for                                                 | Licence / cost                                                                                            |
+| --------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Node ≥ 22, git  | everything                                                 | free                                                                                                      |
+| pnpm or npm ≥ 7 | audit of node projects (whichever the lockfile belongs to) | free                                                                                                      |
+| uv, pip-audit   | audit of python projects                                   | free (MIT / Apache-2.0); e.g. `pipx install uv pip-audit`                                                 |
+| .NET SDK ≥ 8    | audit of dotnet projects                                   | free (MIT)                                                                                                |
+| Docker          | scout, semgrep, image scans                                | Docker Desktop needs a paid subscription for commercial use in larger companies; check yours covers Scout |
+| gitleaks        | secrets                                                    | MIT                                                                                                       |
+| Semgrep         | semgrep                                                    | CLI and community registry rules free; Pro rules and engine paid                                          |
+| CodeQL CLI      | codeql                                                     | free only for open-source code; **anything else needs GitHub Code Security** (see below)                  |
 
 Without a tool, its check (or that project's audit) is skipped, and `doctor` says what's missing. To install or upgrade
 the CodeQL CLI: [docs/install-codeql.md](docs/install-codeql.md); Docker Scout, without Docker Desktop or newer than
@@ -297,7 +304,7 @@ pnpm verify                        # typecheck, Prettier, tests
 pnpm dev doctor                    # the CLI from source, on this repository (pnpm dev <check> …)
 pnpm scan                          # the same, then the report in the browser
 pnpm build                         # dist/
-pnpm fixtures python-uv            # a sample project, ready to scan: python-uv, python-requirements, dotnet-sln, mixed
+pnpm fixtures python-uv            # a sample project, ready to scan: node-npm, python-uv, python-requirements, dotnet-sln, mixed
 ```
 
 The samples in `test/fixtures/` have deliberately old packages and vulnerable code. Their manifests and lockfiles are
