@@ -10,6 +10,15 @@ import { createHash } from 'node:crypto';
 import type { Finding as CodeqlFinding } from './codeql-report.mjs';
 import { ALL_CHECKS, DEFAULTS, type ScanboardConfig } from './config.mjs';
 import { compareVersions, lowestAbove, osvFixed, osvSeverity, type OsvInfo } from './osv.mjs';
+import {
+  abandonedPackages,
+  composerAdvisories,
+  fixedFromConstraint,
+  ghsaOf,
+  plainVersion,
+  type ComposerAuditReport,
+  type LockedPackage,
+} from './composer.mjs';
 import type { DotnetVulnerability } from './dotnet.mjs';
 import { directDependents, fixedFromRange, installedVersions, type NpmAuditReport, type PackageLock } from './npm.mjs';
 import { normalizeName, type PipAuditReport } from './python.mjs';
@@ -533,6 +542,106 @@ export function fromDotnetAudit(
   });
 }
 
+// ---------- composer audit, with composer.lock for versions, dev packages and who pulls each in
+
+const COMPOSER_SEVERITY: Record<string, Severity> = {
+  low: 'low',
+  moderate: 'medium',
+  medium: 'medium',
+  high: 'high',
+  critical: 'critical',
+};
+
+/**
+ * Findings from `composer audit --format=json --locked` (composer.mts). The rule is the GHSA when the advisory has one
+ * (as npm's), else its CVE, else Packagist's PKSA ID; an advisory listed twice (GitHub's and FriendsOfPHP's, one CVE)
+ * is one finding. The severity is Composer's, else OSV's (by the GHSA or CVE), else `medium` and said so; the fixed
+ * version comes from the advisory's own constraints, else OSV. `locked`: lockedPackages(composer.lock, composer.json).
+ * Abandoned packages are `note` findings: no vulnerability known, but no fix will come for the next one.
+ */
+export function fromComposerAudit(
+  report: ComposerAuditReport,
+  locked: Map<string, LockedPackage>,
+  osv: Map<string, OsvInfo | null>,
+  project: string,
+): SecurityFinding[] {
+  const advisories = composerAdvisories(report);
+  // a CVE that some entry has a GHSA for: the entries with only the CVE are the same advisory
+  const ghsaByCve = new Map<string, string>();
+  for (const a of advisories) {
+    const ghsa = ghsaOf(a);
+    if (ghsa && a.cve) ghsaByCve.set(a.cve, ghsa);
+  }
+  const byId = new Map<string, SecurityFinding>();
+  for (const a of advisories) {
+    const name = a.packageName;
+    const pkg = locked.get(name.toLowerCase());
+    const version = pkg ? plainVersion(pkg.version) : undefined;
+    const ghsa = ghsaOf(a) ?? (a.cve ? ghsaByCve.get(a.cve) : undefined);
+    const rule = ghsa ?? a.cve ?? a.advisoryId;
+    const id = idOf('audit', `${rule}\0packagist\0${name.toLowerCase()}`);
+    if (byId.has(id)) continue;
+    const records = [ghsa && osv.get(ghsa), a.cve && osv.get(a.cve)].filter((r): r is OsvInfo => !!r);
+    const rated = records.map(osvSeverity).find((x) => x.severity) ?? {};
+    const own = a.severity ? COMPOSER_SEVERITY[a.severity.toLowerCase()] : undefined;
+    const severity = own ?? rated.severity;
+    const fixedIn =
+      fixedFromConstraint(a.affectedVersions, version) ?? records.map((r) => osvFixed(r, 'Packagist', name, version)).find(Boolean);
+    const via = pkg?.via.filter((v) => v !== name.toLowerCase()) ?? [];
+    byId.set(id, {
+      id,
+      check: 'audit',
+      severity: severity ?? 'medium',
+      score: osvSeverity(records[0]).score,
+      area: pkg?.dev ? 'dev-dependency' : 'prod-dependency',
+      rule,
+      title: a.title || `${rule} in ${name} ${version ?? ''}`.trim(),
+      location: `${name}@${version ?? '?'}`,
+      package: { name, version: version ?? '', ecosystem: 'packagist', fixedIn, via: via.length ? via : undefined },
+      fixable: !!fixedIn,
+      fix: !fixedIn
+        ? `No fixed version yet: check whether the vulnerable code is reachable here, or replace ${name}.`
+        : pkg?.direct || !via.length
+          ? `Upgrade ${name} to ${fixedIn} or later: composer update ${name} --with-dependencies (raise its constraint in composer.json first if it doesn't allow ${fixedIn}), then run the tests.`
+          : `Upgrade ${name} to ${fixedIn} or later: composer update ${name} --with-dependencies; if ${via.join(', ')} holds it back (composer why ${name} shows how), upgrade that one. Then run the tests.`,
+      url: ghsa ? `https://github.com/advisories/${ghsa}` : (a.link ?? `https://packagist.org/security-advisories/${a.advisoryId}`),
+      details: [
+        [a.cve !== rule ? a.cve : '', a.advisoryId].filter(Boolean).join(', '),
+        `locked ${version ?? '?'}`,
+        pkg ? (pkg.direct ? 'direct dependency' : `pulled in by ${via.join(', ') || '?'}`) : '',
+        project,
+        severity ? '' : 'severity unknown (Composer and OSV had no rating, or OSV was unreachable)',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    });
+  }
+  for (const { name, replacement } of abandonedPackages(report)) {
+    const pkg = locked.get(name.toLowerCase());
+    const version = pkg ? plainVersion(pkg.version) : undefined;
+    const id = idOf('audit', `abandoned\0packagist\0${name.toLowerCase()}`);
+    byId.set(id, {
+      id,
+      check: 'audit',
+      severity: 'note',
+      area: pkg?.dev ? 'dev-dependency' : 'prod-dependency',
+      rule: 'abandoned',
+      title: `${name} is abandoned: no more fixes, security ones included`,
+      location: `${name}@${version ?? '?'}`,
+      package: { name, version: version ?? '', ecosystem: 'packagist' },
+      fixable: false,
+      fix: replacement
+        ? `Replace ${name} with ${replacement}, its maintainers' suggestion, then run the tests.`
+        : `Replace ${name} (no replacement was suggested), or take over its maintenance.`,
+      url: `https://packagist.org/packages/${name}`,
+      details: [`locked ${version ?? '?'}`, pkg && !pkg.direct ? `pulled in by ${pkg.via.join(', ') || '?'}` : '', project]
+        .filter(Boolean)
+        .join(' · '),
+    });
+  }
+  return [...byId.values()];
+}
+
 // ---------- audit: one part per project, merged into the one check
 
 /** One project's audit: its findings, or why it couldn't be audited. */
@@ -555,7 +664,8 @@ export interface AuditPart {
  * only when no part could be audited, and otherwise carries the problems as its reason.
  */
 export function mergeAudit(parts: AuditPart[]): Pick<CheckResult, 'status' | 'reason' | 'target' | 'tool' | 'report' | 'findings'> {
-  if (!parts.length) return { status: 'skipped', reason: 'no node, python or dotnet project found', target: 'dependencies', findings: [] };
+  if (!parts.length)
+    return { status: 'skipped', reason: 'no node, python, dotnet or php project found', target: 'dependencies', findings: [] };
   const ok = parts.filter((p) => !p.problem);
   const problems = parts.filter((p) => p.problem).map((p) => p.problem!);
   const target = parts.map((p) => p.target).join(', ');

@@ -26,7 +26,7 @@ type Level = 'ok' | 'note' | 'warn' | 'fail';
 const lines: { level: Level; what: string; detail: string }[] = [];
 const add = (level: Level, what: string, detail: string) => lines.push({ level, what, detail });
 const run = (cmd: string, args: string[]) => {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32' && (cmd === 'pnpm' || cmd === 'npm') });
+  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32' && ['pnpm', 'npm', 'composer'].includes(cmd) });
   return { ok: r.status === 0, out: (r.stdout ?? '').trim(), err: (r.stderr ?? r.error?.message ?? '').trim() };
 };
 const firstLine = (s: string) => s.split(/\r?\n/)[0];
@@ -124,6 +124,23 @@ if (project?.projects.some((p) => p.type === 'dotnet') && (uses('audit') || uses
   else if (major < 8) add('warn', 'dotnet', `SDK ${sdk.out}: scanboard needs 8 or later (dotnet list package --format json)`);
   else add('ok', 'dotnet', `SDK ${sdk.out}`);
 }
+
+// Composer audits the php projects, from composer.lock (it runs on PHP, which it needs too)
+const phpProjects = (project?.projects ?? []).filter((p) => p.type === 'php');
+if (phpProjects.length && uses('audit')) {
+  const composer = run('composer', ['--version', '--no-ansi']);
+  const v = /(\d+)\.(\d+)\.\d+/.exec(composer.out);
+  if (!composer.ok || !v)
+    add('warn', 'composer', "not found: the php projects aren't audited until then (https://getcomposer.org/download/, with PHP)");
+  else if (Number(v[1]) < 2 || (Number(v[1]) === 2 && Number(v[2]) < 6))
+    add('warn', 'composer', `${v[0]}: scanboard needs 2.6 or later (composer audit --locked; composer self-update)`);
+  else add('ok', 'composer', `Composer ${v[0]}`);
+  for (const p of phpProjects)
+    if (!existsSync(join(root, projectDir(p), 'composer.lock')))
+      add('warn', 'lockfile', `php ${p.path}: no composer.lock, so its dependencies aren't audited (composer update writes one)`);
+}
+if (phpProjects.length && uses('codeql'))
+  add('note', 'codeql', 'CodeQL has no PHP analysis: the php projects are covered by Semgrep (p/php)');
 
 // the image: Scout reads it, and the secret scan too when the project builds one
 const dockerfile = project && (project.config.image.dockerfile ?? join(project.config.image.context, 'Dockerfile')).replace(/\\/g, '/');

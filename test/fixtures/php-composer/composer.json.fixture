@@ -1,0 +1,22 @@
+{
+  "name": "acme/shop",
+  "description": "A Laravel-shaped sample for scanboard: old packages, an abandoned one, a planted SQL injection.",
+  "type": "project",
+  "license": "MIT",
+  "require": {
+    "php": "^8.1",
+    "guzzlehttp/guzzle": "7.4.0",
+    "guzzlehttp/psr7": "2.1.0",
+    "swiftmailer/swiftmailer": "6.3.0"
+  },
+  "require-dev": {
+    "twig/twig": "3.4.0",
+    "fzaninotto/faker": "1.9.2"
+  },
+  "autoload": {
+    "psr-4": { "App\\": "app/" }
+  },
+  "autoload-dev": {
+    "psr-4": { "Tests\\": "tests/" }
+  }
+}

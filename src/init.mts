@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { codeqlLanguages } from './codeql-languages.mjs';
 import { CONFIG_FILE, DEFAULTS, detectProjects, findRoot, loadProject, repositoryFiles, SUPPRESSIONS_FILE } from './config.mjs';
 
 const USAGE = `Usage: scanboard init [--skill | --plugin] [--data-dir <folder>]
@@ -82,16 +83,19 @@ if (!read(CONFIG_FILE)) {
   const projects = detectProjects(repositoryFiles(root));
   // no Dockerfile: no image for Scout to scan, so it starts out of "checks" (added back once the project has one)
   const noImage = !existsSync(join(root, 'Dockerfile'));
+  // only projects CodeQL has no language for (php): codeql starts out of "checks" too
+  const noCodeql = projects.length > 0 && !codeqlLanguages(projects).length;
+  const left = [...(noImage ? ['scout'] : []), ...(noCodeql ? ['codeql'] : [])];
   const config = {
     $schema: schemaUrl('config.schema.json'),
     dataDir,
     ...(projects.length ? { projects } : {}),
-    ...(noImage ? { checks: DEFAULTS.checks.filter((c) => c !== 'scout') } : {}),
+    ...(left.length ? { checks: DEFAULTS.checks.filter((c) => !left.includes(c)) } : {}),
   };
   writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(config, null, 2)}\n`);
   const found = projects.length ? `projects ${projects.map((p) => `${p.type} ${p.path}`).join(', ')}` : 'no project detected';
   done.push(
-    `${CONFIG_FILE}: created (dataDir ${dataDir}; ${found}${noImage ? '; no Dockerfile, so scout is left out of "checks": add it when there is one' : ''}; every other setting has a default, see the README)`,
+    `${CONFIG_FILE}: created (dataDir ${dataDir}; ${found}${noImage ? '; no Dockerfile, so scout is left out of "checks": add it when there is one' : ''}${noCodeql ? '; CodeQL has no PHP, so codeql is left out of "checks" (Semgrep covers PHP)' : ''}; every other setting has a default, see the README)`,
   );
 }
 let project;

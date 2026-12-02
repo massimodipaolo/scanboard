@@ -1,6 +1,6 @@
 ---
 name: scanboard-fix
-description: Work through the findings of scanboard (`<dataDir>/security/findings.json`) in this repository, whether its projects are Node (pnpm or npm), Python or .NET - fix each one with a test, re-scan to confirm it is gone, commit it on a branch, or suppress it with a justified reason, and escalate what only a human can decide (secret rotation, risk acceptance). Use when the user asks to fix, triage or resolve security findings, CodeQL / Semgrep / gitleaks / pnpm audit / npm audit / pip-audit / NuGet vulnerability / Docker Scout alerts, or runs /scanboard-fix (optionally with finding IDs, a check name, or a severity).
+description: Work through the findings of scanboard (`<dataDir>/security/findings.json`) in this repository, whether its projects are Node (pnpm or npm), Python, .NET or PHP (Composer) - fix each one with a test, re-scan to confirm it is gone, commit it on a branch, or suppress it with a justified reason, and escalate what only a human can decide (secret rotation, risk acceptance). Use when the user asks to fix, triage or resolve security findings, CodeQL / Semgrep / gitleaks / pnpm audit / npm audit / pip-audit / NuGet vulnerability / composer audit / Docker Scout alerts, or runs /scanboard-fix (optionally with finding IDs, a check name, or a severity).
 ---
 
 # scanboard-fix
@@ -10,7 +10,7 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
 **First, in this repository:**
 
 - `scanboard.config.json`: `dataDir` is where the scanners write (default `.scanboard`). Below, `<dataDir>` means
-  that folder. `projects` lists the repository's projects (`node`, `python`, `dotnet`) and their folders; without
+  that folder. `projects` lists the repository's projects (`node`, `python`, `dotnet`, `php`) and their folders; without
   it, scanboard detects them (`scanboard doctor` lists them).
 - How scanboard runs here: the `security` script in `package.json` (`pnpm security`; in an npm project, one with
   `package-lock.json`, `npx scanboard`, since `npm run` takes `--flags` as its own); else `pnpm exec scanboard` (npm:
@@ -19,7 +19,9 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
 - How this project verifies a change: a `verify` script, Makefile target or documented command if it has one; else
   per project, node: its typecheck, lint and test scripts; python: its test runner (usually `uv run pytest`, or
   `pytest`) and the linters/type checkers it configures (ruff, mypy…); dotnet: `dotnet build` and `dotnet test` on the
-  solution. Below, "verify" means that. Read its README for test conventions (where tests live, what they mirror).
+  solution; php: its `composer test` script if it has one, else PHPUnit or Pest (`vendor/bin/phpunit`,
+  `php artisan test` in Laravel) and the static analysis it configures (PHPStan, Psalm). A php project needs
+  `composer install` first for its tests to run. Below, "verify" means that. Read its README for test conventions (where tests live, what they mirror).
 - What each check does, the finding fields and the config: the scanboard README
   (`node_modules/@websolutespa/scanboard/README.md`, or https://github.com/websolutespa/scanboard#readme when
   it isn't installed in the project). Read it once if you haven't in this session.
@@ -88,9 +90,9 @@ For each, read the flagged code and enough context to decide, and the rule docum
 
 - codeql: the `url` (query help), and the data flow in `<dataDir>/codeql/results.md` (search for the location).
 - semgrep: the `url` (the rule's page: what it matches and the safe pattern) and the `details` (CWE, confidence).
-- audit: the advisory `url`, `package.ecosystem` (`npm`, `pypi`, `nuget`), `package.fixedIn`; for npm,
-  `package.via` (which direct dependency pulls it in); for NuGet, `details` (direct or transitive, and in which
-  projects); `area` (a dev dependency is used by dev tooling or test projects only).
+- audit: the advisory `url`, `package.ecosystem` (`npm`, `pypi`, `nuget`, `packagist`), `package.fixedIn`; for npm
+  and Composer, `package.via` (which direct dependency pulls it in); for NuGet, `details` (direct or transitive, and
+  in which projects); `area` (a dev dependency is used by dev tooling or test projects only).
 - scout: `package` and `fixedIn`. The advisory pages on scout.docker.com may need a login; for an OS package, what
   decides is whether the base image's repository already has the fixed version (step 3, by kind).
 - secrets: rule, location, `rotate` (never the value: rule 1).
@@ -149,6 +151,13 @@ By kind:
     else add a direct `PackageReference` at the fixed version (with Central Package Management:
     `<CentralPackageTransitivePinningEnabled>` and a `PackageVersion`), with a comment naming the advisory. Then
     `dotnet restore`. A package that only test projects use is still fixed, just ranked lower.
+  - **Composer (Packagist).** `composer update <pkg> --with-dependencies`, then check `composer.lock` has the fixed
+    version. If it doesn't move: direct (its `details` say so), raise its constraint in `composer.json`
+    (`composer require <pkg>:^<fixed>`, `--dev` for a dev one); transitive, `composer why <pkg>` shows what holds it
+    back: upgrade that package (in `package.via`), or as a last resort require the fixed version directly with a
+    comment in the commit naming the advisory. Never hand-edit `composer.lock`. **Abandoned** packages (rule
+    `abandoned`, severity note): replacing one is a code change, not a version bump; propose it (the replacement the
+    `fix` names) and escalate it, unless the user asked for it.
 - **Image OS packages (scout apk / deb).** Find the base image in the Dockerfile (`FROM`). Check whether its
   repository has the fixed version:
 

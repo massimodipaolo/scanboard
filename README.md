@@ -6,18 +6,18 @@
 [![MIT](https://img.shields.io/npm/l/@websolutespa/scanboard)](LICENSE)
 [![verify](https://github.com/websolutespa/scanboard/actions/workflows/verify.yml/badge.svg)](https://github.com/websolutespa/scanboard/actions/workflows/verify.yml)
 
-On-demand security checks for **Node (pnpm or npm), Python and .NET** projects, and repositories that mix them, with or
+On-demand security checks for **Node (pnpm or npm), Python, .NET and PHP (Composer)** projects, and repositories that mix them, with or
 without Docker: five scanners in parallel, **one board** of every open finding, most urgent first, each with its
 fix. A Claude Code skill (`scanboard-fix`) then turns the findings into tested fixes, justified suppressions or
 escalations.
 
-| Check     | Tool                                                                 | Looks at                                       | Finds                                                                             |
-| --------- | -------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------- |
-| `audit`   | `pnpm audit` or `npm audit` · uv + pip-audit · `dotnet list package` | each project's lockfile or packages            | published advisories for the dependencies, production and dev told apart          |
-| `scout`   | Docker Scout                                                         | the built image                                | CVEs in OS packages and every npm, PyPI or NuGet package the image ships          |
-| `secrets` | gitleaks                                                             | git history, working tree, image               | secrets outside `.env*`: committed, in build output or logs, baked into the image |
-| `semgrep` | Semgrep (in Docker)                                                  | the sources, Dockerfiles                       | insecure patterns and configuration, from the registry rulesets                   |
-| `codeql`  | CodeQL                                                               | the sources: JavaScript/TypeScript, Python, C# | vulnerable data flows: injection, unsafe file or network use, …                   |
+| Check     | Tool                                                                                    | Looks at                                                                   | Finds                                                                             |
+| --------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `audit`   | `pnpm audit` or `npm audit` · uv + pip-audit · `dotnet list package` · `composer audit` | each project's lockfile or packages                                        | published advisories for the dependencies, production and dev told apart          |
+| `scout`   | Docker Scout                                                                            | the built image                                                            | CVEs in OS packages and every npm, PyPI or NuGet package the image ships          |
+| `secrets` | gitleaks                                                                                | git history, working tree, image                                           | secrets outside `.env*`: committed, in build output or logs, baked into the image |
+| `semgrep` | Semgrep (in Docker)                                                                     | the sources, Dockerfiles                                                   | insecure patterns and configuration, from the registry rulesets                   |
+| `codeql`  | CodeQL                                                                                  | the sources: JavaScript/TypeScript, Python, C# (no PHP: Semgrep covers it) | vulnerable data flows: injection, unsafe file or network use, …                   |
 
 It's a developer tool, run when you choose (before a push, after a dependency update), not a CI gate. A full run
 takes as long as the slowest check: Semgrep or CodeQL, a few minutes.
@@ -39,13 +39,13 @@ With npm: `npm i -D @websolutespa/scanboard`, then `npx scanboard init`, `npx sc
 The package has no runtime dependencies. In a Docker image it's only installed in the build stage with the other
 dev dependencies, and never shipped if the image keeps only production dependencies or Next's standalone output.
 
-**In any repository** (Python, .NET, or several projects without a `package.json` at the root), with Node ≥ 22 on the
+**In any repository** (Python, .NET, PHP, or several projects without a `package.json` at the root), with Node ≥ 22 on the
 machine, through npx, pinned to a version:
 
 ```bash
-npx -y @websolutespa/scanboard@0.5.0 init     # the VS Code entries it writes use this same command
-npx -y @websolutespa/scanboard@0.5.0 doctor
-npx -y @websolutespa/scanboard@0.5.0          # every check, one report
+npx -y @websolutespa/scanboard@0.6.0 init     # the VS Code entries it writes use this same command
+npx -y @websolutespa/scanboard@0.6.0 doctor
+npx -y @websolutespa/scanboard@0.6.0          # every check, one report
 ```
 
 `@latest` works for a quick try. Pinning keeps everyone on the same version and runs a new release only when you
@@ -63,6 +63,7 @@ scanboard finds the projects in the repository from the files git sees (so nothi
 | `node`   | a folder with `package.json` (a workspace's packages are part of it)                                    | the folder                   |
 | `python` | a folder with `pyproject.toml`, `uv.lock`, `Pipfile.lock`, `Pipfile`, `requirements*.txt` or `setup.py` | the folder                   |
 | `dotnet` | a solution (`.sln`, `.slnx`), or a project file (`.csproj`, `.fsproj`, `.vbproj`) no solution covers    | the solution or project file |
+| `php`    | a folder with `composer.json` (a Laravel app with a Vite front end is a `node` and a `php` project)     | the folder                   |
 
 `init` writes what it finds into `scanboard.config.json`, so runs are predictable and the list can be edited:
 
@@ -183,28 +184,30 @@ stopping the scan (`suppressions.schema.json` flags it in your editor first). A 
 `scanboard.config.json` at the repository root, every setting optional (`config.schema.json` gives your editor
 completion). The defaults marked † follow the projects: below, those of a node project at the root.
 
-| Setting                | Default                                                                    | Meaning                                                                                                  |
-| ---------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `dataDir`              | `.scanboard`                                                               | git-ignored folder for all output (`security/`, `codeql/`, `gitleaks/`, `semgrep/`)                      |
-| `projects`             | detected                                                                   | the projects in the repository: `{ "type": "node" \| "python" \| "dotnet", "path" }` (see Projects)      |
-| `checks`               | all five                                                                   | what `scanboard` runs when no check is named                                                             |
-| `image.name`           | `<folder>:local`                                                           | the image Scout and the image secret scan read                                                           |
-| `image.context`        | `.`                                                                        | `docker build` context for `--build`                                                                     |
-| `image.dockerfile`     | —                                                                          | when it isn't `<context>/Dockerfile`                                                                     |
-| `image.buildArgs`      | `[]`                                                                       | extra `docker build` arguments (e.g. a `--secret`)                                                       |
-| `areas.app` †          | `src/`, `app/`, `pages/`, `components/`, `lib/`, `middleware.*`, `proxy.*` | path prefixes (or exact files) of the running app                                                        |
-| `areas.scripts` †      | `scripts/`                                                                 | developer scripts                                                                                        |
-| `areas.tests` †        | `test/`, `tests/`, `__tests__/`, `e2e/`                                    | tests (`*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py` and `conftest.py` are tests wherever they are)   |
-| `envFiles`             | every `.env*` in the root but examples                                     | where own secrets are read from; gitleaks then finds their values anywhere else                          |
-| `gitleaks.allowlists`  | `[]`                                                                       | extra paths the working-tree scan skips: content that isn't yours, `{ "description", "paths": [regex] }` |
-| `semgrep.configs` †    | `p/default`, `p/security-audit`, `p/owasp-top-ten`, `p/dockerfile`         | Semgrep registry rulesets                                                                                |
-| `codeql.pathsIgnore` † | `node_modules`, `.next`                                                    | folders CodeQL skips (the data folder always is)                                                         |
-| `codeql.packCheckDays` | `14`                                                                       | how often a scan downloads the latest query packs                                                        |
+| Setting                | Default                                                                    | Meaning                                                                                                      |
+| ---------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `dataDir`              | `.scanboard`                                                               | git-ignored folder for all output (`security/`, `codeql/`, `gitleaks/`, `semgrep/`)                          |
+| `projects`             | detected                                                                   | the projects in the repository: `{ "type": "node" \| "python" \| "dotnet" \| "php", "path" }` (see Projects) |
+| `checks`               | all five                                                                   | what `scanboard` runs when no check is named                                                                 |
+| `image.name`           | `<folder>:local`                                                           | the image Scout and the image secret scan read                                                               |
+| `image.context`        | `.`                                                                        | `docker build` context for `--build`                                                                         |
+| `image.dockerfile`     | —                                                                          | when it isn't `<context>/Dockerfile`                                                                         |
+| `image.buildArgs`      | `[]`                                                                       | extra `docker build` arguments (e.g. a `--secret`)                                                           |
+| `areas.app` †          | `src/`, `app/`, `pages/`, `components/`, `lib/`, `middleware.*`, `proxy.*` | path prefixes (or exact files) of the running app                                                            |
+| `areas.scripts` †      | `scripts/`                                                                 | developer scripts                                                                                            |
+| `areas.tests` †        | `test/`, `tests/`, `__tests__/`, `e2e/`                                    | tests (`*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py` and `conftest.py` are tests wherever they are)       |
+| `envFiles`             | every `.env*` in the root but examples                                     | where own secrets are read from; gitleaks then finds their values anywhere else                              |
+| `gitleaks.allowlists`  | `[]`                                                                       | extra paths the working-tree scan skips: content that isn't yours, `{ "description", "paths": [regex] }`     |
+| `semgrep.configs` †    | `p/default`, `p/security-audit`, `p/owasp-top-ten`, `p/dockerfile`         | Semgrep registry rulesets                                                                                    |
+| `codeql.pathsIgnore` † | `node_modules`, `.next`                                                    | folders CodeQL skips (the data folder always is)                                                             |
+| `codeql.packCheckDays` | `14`                                                                       | how often a scan downloads the latest query packs                                                            |
 
 For other projects, under each project's folder: **node** the same lists; **python** the whole folder as `app`
 (tests matched first), `tests/` and `test/`, `.venv`, `venv` and `__pycache__` skipped by CodeQL, `p/python` added;
-**dotnet** the folder as `app`, test projects' folders as `tests`, `bin` and `obj` skipped, `p/csharp` added. A
-setting in the file replaces its default.
+**dotnet** the folder as `app`, test projects' folders as `tests`, `bin` and `obj` skipped, `p/csharp` added; **php**
+the whole folder as `app` (Laravel's `app/`, `routes/`, `config/`, Symfony's `src/`…), `tests/` and `test/`, `vendor`
+skipped, `p/php` added. A setting in the file replaces its default. `init` leaves `codeql` out of `checks` when no
+project is in a language CodeQL analyzes (a PHP-only repository).
 
 A typo is an error, not a silent default: an unknown setting stops every command with a message.
 
@@ -229,9 +232,16 @@ A typo is an error, not a silent default: an unknown setting stops every command
     (a test project inherits the packages of the projects it references). Restore evaluates the repository's MSBuild
     files and may need private feeds' credentials: a failure is reported as that project's problem. The .NET CLI's
     telemetry is turned off for these runs unless you set `DOTNET_CLI_TELEMETRY_OPTOUT` yourself.
-  - **OSV** ([osv.dev](https://osv.dev)) fills what pip-audit and NuGet leave out: the severity and score of a Python
-    advisory (GitHub's rating when the advisory has a GHSA, else its CVSS 3.x score), the fixed version of a NuGet one
-    (the lowest above the installed version). Only advisory IDs are sent, never a package list; answers are cached
+  - **php:** `composer audit --format=json --locked`, from `composer.lock` alone (no `vendor/`, no PHP extensions
+    needed), with Composer's plugins off (`--no-plugins`): scanboard runs no code of the repository's. The lockfile
+    tells dev packages (`packages-dev`) from the others, gives the locked versions and which of `composer.json`'s
+    requirements pull a package in; the fix version comes from the advisory's own constraints. Advisories without a
+    GHSA (FriendsOfPHP's only) are identified by their CVE. Abandoned packages are `note` findings, with the
+    replacement their maintainers suggest; a project whose Composer config sets `audit.abandoned` to `ignore` has
+    none. A project with no `composer.lock` is reported as not audited.
+  - **OSV** ([osv.dev](https://osv.dev)) fills what pip-audit, NuGet and Composer leave out: the severity and score of
+    a Python advisory (GitHub's rating when the advisory has a GHSA, else its CVSS 3.x score) or of a Composer one
+    without a rating, the fixed version of a NuGet one (the lowest above the installed version). Only advisory IDs are sent, never a package list; answers are cached
     for 7 days in `<dataDir>/security/osv-cache.json`. Offline, findings go without and say so.
 - **scout:** `docker scout cves` on the image as built: rebuild it after code or Dockerfile changes (`--build`, which
   also pulls the newest base image).
@@ -239,15 +249,17 @@ A typo is an error, not a silent default: an unknown setting stops every command
   output, logs, local data), and on the image's filesystem. Besides gitleaks' rules it looks for the literal values
   of the project's secrets (variables named like `KEY`, `TOKEN`, `SECRET`, `PASSWORD` in `.env*`), which reach
   gitleaks only through an environment variable, never a file; every report is redacted. Skipped everywhere:
-  third-party code (`node_modules`, Python virtual environments, the Node, Python and .NET runtimes in an image),
-  the keys Next.js generates per build, source maps; in the tree also the env files themselves, the dotnet projects'
-  `bin/` and `obj/`, and scanboard's own output folder (CodeQL's databases are copies of the sources).
+  third-party code (`node_modules`, Python virtual environments, the Node, Python, .NET and PHP runtimes in an image,
+  `vendor/` in the image of a repository with php projects), the keys Next.js generates per build, source maps; in
+  the tree also the env files themselves, the dotnet projects' `bin/` and `obj/`, the php projects' `vendor/`, and
+  scanboard's own output folder (CodeQL's databases are copies of the sources).
 - **semgrep:** the `semgrep/semgrep` image, pulled each run, on the files git sees (its default ignore list also
   skips `test/`). The sources are mounted read-only and usage metrics are off; `semgrep scan` uploads nothing. An
   optional `SEMGREP_APP_TOKEN` (environment, `.env.local` or `.env`) signs in, which also runs the rules your account
   can use; it reaches the container by name only. Rules that need the paid Pro engine are listed as "not run".
 - **codeql:** the `security-extended` suite (what GitHub's code scanning runs) for each language the projects call
-  for: JavaScript/TypeScript (node), Python (python), C# (dotnet, analyzed without a build). Each language has its
+  for: JavaScript/TypeScript (node), Python (python), C# (dotnet, analyzed without a build). CodeQL has no PHP: for
+  php projects the check says so (its target, or why it didn't run), and Semgrep's `p/php` covers them. Each language has its
   database in `<dataDir>/codeql/<language>/`, rebuilt only when its sources change; the reports combine them. The
   query packs (queries and their models, not a vulnerability feed) are downloaded when missing, every
   `packCheckDays`, or with `scanboard tool codeql --update-queries`.
@@ -280,16 +292,17 @@ Then `/scanboard-fix`, optionally with finding IDs, a check name or a minimum se
 scanboard has no telemetry, and the source code never leaves the machine: the scans run locally. What the checks send
 is package names and versions, advisory IDs, and Scout's package identifiers.
 
-| Check                   | Sends                                                                                                                                                                               | To                                                      |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `audit`, node           | each dependency's name and version (`pnpm audit`, `npm audit`)                                                                                                                      | the npm registry pnpm or npm uses                       |
-| `audit`, python         | package names and versions (uv resolving requirements files or `pyproject.toml`; pip-audit's vulnerability lookup)                                                                  | PyPI, or the index uv is configured with                |
-| `audit`, dotnet         | package names and versions (`dotnet restore`, `dotnet list package --vulnerable`); .NET's telemetry off                                                                             | the NuGet feeds the projects use                        |
-| `audit`, python, dotnet | advisory IDs only, never a package list, to fill in severities and fixed versions (cached 7 days)                                                                                   | [OSV](https://osv.dev)                                  |
-| `scout`                 | the image's package identifiers (PURLs) and layer digests, not the image; Docker [doesn't keep them](https://docs.docker.com/scout/deep-dive/data-handling/) after a local analysis | Docker Scout                                            |
-| `secrets`               | nothing: gitleaks reads the git history, the working tree and an export of the image locally                                                                                        |                                                         |
-| `semgrep`               | the rulesets' names, to download them (and the sign-in, with `SEMGREP_APP_TOKEN`); `semgrep scan` uploads no code and no results, and its metrics are off                           | semgrep.dev; Docker Hub for the `semgrep/semgrep` image |
-| `codeql`                | nothing about the code: the query packs are downloaded                                                                                                                              | GitHub's container registry (ghcr.io)                   |
+| Check                        | Sends                                                                                                                                                                               | To                                                      |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `audit`, node                | each dependency's name and version (`pnpm audit`, `npm audit`)                                                                                                                      | the npm registry pnpm or npm uses                       |
+| `audit`, python              | package names and versions (uv resolving requirements files or `pyproject.toml`; pip-audit's vulnerability lookup)                                                                  | PyPI, or the index uv is configured with                |
+| `audit`, dotnet              | package names and versions (`dotnet restore`, `dotnet list package --vulnerable`); .NET's telemetry off                                                                             | the NuGet feeds the projects use                        |
+| `audit`, php                 | package names (`composer audit` asks for their advisories and matches the locked versions itself)                                                                                   | Packagist, or the Composer repositories configured      |
+| `audit`, python, dotnet, php | advisory IDs only, never a package list, to fill in severities and fixed versions (cached 7 days)                                                                                   | [OSV](https://osv.dev)                                  |
+| `scout`                      | the image's package identifiers (PURLs) and layer digests, not the image; Docker [doesn't keep them](https://docs.docker.com/scout/deep-dive/data-handling/) after a local analysis | Docker Scout                                            |
+| `secrets`                    | nothing: gitleaks reads the git history, the working tree and an export of the image locally                                                                                        |                                                         |
+| `semgrep`                    | the rulesets' names, to download them (and the sign-in, with `SEMGREP_APP_TOKEN`); `semgrep scan` uploads no code and no results, and its metrics are off                           | semgrep.dev; Docker Hub for the `semgrep/semgrep` image |
+| `codeql`                     | nothing about the code: the query packs are downloaded                                                                                                                              | GitHub's container registry (ghcr.io)                   |
 
 Also: npx downloads scanboard from npm; `--build` pulls the Dockerfile's base images (`docker build --pull`); without
 the package in `node_modules`, `init` points the files' `$schema` to unpkg, which your editor fetches. The report is
@@ -303,6 +316,7 @@ written locally, and the HTML report loads nothing from the network.
 | pnpm or npm ≥ 7 | audit of node projects (whichever the lockfile belongs to) | free                                                                                                      |
 | uv, pip-audit   | audit of python projects                                   | free (MIT / Apache-2.0); e.g. `pipx install uv pip-audit`                                                 |
 | .NET SDK ≥ 8    | audit of dotnet projects                                   | free (MIT)                                                                                                |
+| Composer ≥ 2.6  | audit of php projects (with PHP, which it runs on)         | free (MIT)                                                                                                |
 | Docker          | scout, semgrep, image scans                                | Docker Desktop needs a paid subscription for commercial use in larger companies; check yours covers Scout |
 | gitleaks        | secrets                                                    | MIT                                                                                                       |
 | Semgrep         | semgrep                                                    | CLI and community registry rules free; Pro rules and engine paid                                          |
@@ -326,8 +340,8 @@ pnpm verify                        # typecheck, Prettier, tests
 pnpm dev doctor                    # the CLI from source, on this repository (pnpm dev <check> …)
 pnpm scan                          # the same, then the report in the browser
 pnpm build                         # dist/
-pnpm fixtures python-uv            # a sample project, ready to scan: node-npm, python-uv, python-requirements, dotnet-sln, mixed
-pnpm e2e:audit                     # after pnpm build: the audit check on the node-npm and mixed samples (needs npm, pnpm, .NET SDK)
+pnpm fixtures python-uv            # a sample project, ready to scan: node-npm, python-uv, python-requirements, dotnet-sln, php-composer, mixed
+pnpm e2e:audit                     # after pnpm build: the audit check on the node-npm, mixed and php-composer samples (needs npm, pnpm, .NET SDK, Composer)
 ```
 
 The samples in `test/fixtures/` have deliberately old packages and vulnerable code. Their manifests and lockfiles are

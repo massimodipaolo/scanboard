@@ -103,6 +103,19 @@ on this machine? Start with the last run; a committed baseline only if asked for
 
 ### 3. PHP projects (Composer)
 
+**Status:** done in 0.6.0 (2026-12-02). What the spike settled (Composer 2.11):
+
+- The report has no installed and no fixed version: `composer.lock` gives the versions, and tells dev packages
+  (`packages-dev`) from the others, so one `composer audit` run is enough (no `--no-dev` pass). The fixed version
+  comes from the advisory's own `affectedVersions`.
+- Severity is there except for advisories only FriendsOfPHP lists (7 of 42 in the sample): no GHSA, so the rule is
+  the CVE. OSV's records for them carry only a CVSS 4.0 vector, which scanboard doesn't score yet: they show as
+  `medium`, "severity unknown". Scoring CVSS 4.0 would fill them in.
+- Abandoned packages: `note` findings with the suggested replacement (Composer itself fails the audit for them by
+  default).
+- Composer 2.11 refuses to resolve versions with advisories on `composer update` (the sample's lockfile was made with
+  `COMPOSER_NO_SECURITY_BLOCKING=1`); `composer audit` is unaffected.
+
 **Only if PHP projects are real for us** (Laravel, WordPress, Drupal sites): likely the largest coverage gap for a web
 agency.
 

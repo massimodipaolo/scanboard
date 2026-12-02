@@ -53,7 +53,7 @@ export const CODEQL_LANGUAGE_NAMES = Object.keys(CODEQL_LANGUAGES) as CodeqlLang
 
 /**
  * The languages to analyze for these projects. node: JavaScript/TypeScript; python: Python; dotnet: C# (without a
- * build). No project detected: JavaScript, as 0.2.0 always did.
+ * build); php: none, CodeQL has no PHP (the check says so). No project detected: JavaScript, as 0.2.0 always did.
  */
 export function codeqlLanguages(projects: ProjectSpec[]): CodeqlLanguage[] {
   if (!projects.length) return ['javascript'];

@@ -1,6 +1,6 @@
 /**
  * Where a repository's settings live: scanboard.config.json at its root (optional), merged over defaults. The projects
- * in the repository (node, python, dotnet: `projects`, else detected from the files git sees) decide the defaults that
+ * in the repository (node, python, dotnet, php: `projects`, else detected from the files git sees) decide the defaults that
  * depend on them: areas, the paths CodeQL skips, the Semgrep rulesets. Every scanner reads it, so a repository changes
  * behaviour here, never in the code.
  *
@@ -17,7 +17,7 @@ export const SUPPRESSIONS_FILE = 'scanboard.suppressions.json';
 
 export const ALL_CHECKS = ['audit', 'scout', 'secrets', 'semgrep', 'codeql'] as const;
 
-export const PROJECT_TYPES = ['node', 'python', 'dotnet'] as const;
+export const PROJECT_TYPES = ['node', 'python', 'dotnet', 'php'] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 /** A project in the repository: its type, and its folder (`.` for the root), or for dotnet a solution or project file. */
 export interface ProjectSpec {
@@ -212,6 +212,7 @@ export function normalizePath(p: string): string {
 const covers = (a: string, b: string) => a === '.' || a === b || b.startsWith(`${a}/`);
 
 const NODE_MARKER = /^package\.json$/;
+const PHP_MARKER = /^composer\.json$/;
 const PYTHON_MARKER = /^(pyproject\.toml|uv\.lock|Pipfile|Pipfile\.lock|setup\.py|requirements[\w.-]*\.txt)$/;
 const SOLUTION = /\.slnx?$/;
 const DOTNET_PROJECT = /\.(cs|fs|vb)proj$/;
@@ -219,12 +220,12 @@ const DOTNET_PROJECT = /\.(cs|fs|vb)proj$/;
 /**
  * The projects in a repository, from the paths of the files git sees (so nothing git-ignored: no node_modules, .venv,
  * bin). node: a folder with package.json; python: a folder with pyproject.toml, uv.lock, a Pipfile, setup.py or
- * requirements files (also a requirements/ folder of them); a folder of either type inside another of the same type is
- * part of it (a workspace package, a sub-package). dotnet: each solution, and each project file no solution in its
+ * requirements files (also a requirements/ folder of them); php: a folder with composer.json; a folder of one of these
+ * types inside another of the same type is part of it (a workspace package, a sub-package, a path repository). dotnet: each solution, and each project file no solution in its
  * folder or above covers. Sorted by path, then type.
  */
 export function detectProjects(files: string[]): ProjectSpec[] {
-  const dirs: Record<'node' | 'python', Set<string>> = { node: new Set(), python: new Set() };
+  const dirs: Record<'node' | 'python' | 'php', Set<string>> = { node: new Set(), python: new Set(), php: new Set() };
   const solutions: string[] = [];
   const projectFiles: string[] = [];
   for (const raw of files) {
@@ -233,6 +234,7 @@ export function detectProjects(files: string[]): ProjectSpec[] {
     const name = posix.basename(f);
     if (NODE_MARKER.test(name)) dirs.node.add(dir);
     else if (PYTHON_MARKER.test(name)) dirs.python.add(dir);
+    else if (PHP_MARKER.test(name)) dirs.php.add(dir);
     else if (/\.txt$/.test(name) && posix.basename(dir) === 'requirements')
       dirs.python.add(posix.dirname(dir) === '.' ? '.' : posix.dirname(dir));
     else if (SOLUTION.test(name)) solutions.push(f);
@@ -250,6 +252,7 @@ export function detectProjects(files: string[]): ProjectSpec[] {
   const found: ProjectSpec[] = [
     ...outermost(dirs.node).map((path) => ({ type: 'node' as const, path })),
     ...outermost(dirs.python).map((path) => ({ type: 'python' as const, path })),
+    ...outermost(dirs.php).map((path) => ({ type: 'php' as const, path })),
     ...solutions.map((path) => ({ type: 'dotnet' as const, path })),
     ...projectFiles
       .filter((p) => !solutionDirs.some((d) => covers(d, posix.dirname(p) === '.' ? '.' : posix.dirname(p))))
@@ -300,7 +303,7 @@ const NODE_APP = DEFAULTS.areas.app;
 /**
  * The defaults that depend on the projects: areas, the paths CodeQL skips, the Semgrep rulesets. For a node project at
  * the root (and for no project at all) they are 0.2.0's DEFAULTS, unchanged. `./` in areas.app means "everything not
- * matched otherwise" (a python or dotnet project at the root, whose code has no fixed folder). `dotnetTestDirs`: the
+ * matched otherwise" (a python, dotnet or php project at the root, whose code has no fixed folder). `dotnetTestDirs`: the
  * folders of the .NET test projects (dotnetTestDirs reads them), which count as tests.
  */
 export function defaultsFor(
@@ -330,6 +333,13 @@ export function defaultsFor(
       areas.tests.push(under('tests/'), under('test/'));
       pathsIgnore.push(under('.venv'), under('venv'), under('**/__pycache__'));
       semgrep.push('p/python');
+    } else if (p.type === 'php') {
+      // Laravel's app/, routes/, config/, Symfony's src/, a WordPress theme or plugin: all of it is the application
+      areas.app.push(dir === '.' ? './' : `${dir}/`);
+      areas.scripts.push(under('scripts/'));
+      areas.tests.push(under('tests/'), under('test/'));
+      pathsIgnore.push(under('vendor'));
+      semgrep.push('p/php');
     } else {
       areas.app.push(dir === '.' ? './' : `${dir}/`);
       areas.tests.push(...dotnetTestDirs.filter((d) => covers(dir, d)).map((d) => (d === '.' ? './' : `${d}/`)));
@@ -347,7 +357,8 @@ export function defaultsFor(
 
 /**
  * The repository root: the nearest folder with scanboard.config.json, from the current directory up; else the git
- * top level; else the nearest folder with package.json, pyproject.toml or a solution; else the current directory.
+ * top level; else the nearest folder with package.json, pyproject.toml, composer.json or a solution; else the current
+ * directory.
  */
 export function findRoot(from = process.cwd()): string {
   const start = resolve(from);
@@ -364,7 +375,7 @@ export function findRoot(from = process.cwd()): string {
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: start, encoding: 'utf8' });
   if (top.status === 0 && top.stdout.trim()) return resolve(top.stdout.trim());
   const marked = upFrom((d) => {
-    if (existsSync(join(d, 'package.json')) || existsSync(join(d, 'pyproject.toml'))) return true;
+    if (['package.json', 'pyproject.toml', 'composer.json'].some((f) => existsSync(join(d, f)))) return true;
     try {
       return readdirSync(d).some((n) => SOLUTION.test(n));
     } catch {

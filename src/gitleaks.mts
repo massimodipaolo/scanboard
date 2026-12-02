@@ -181,6 +181,30 @@ const DOTNET_RUNTIME: Allowlist = {
   description: "the shared .NET runtime in an image (Microsoft's, not ours)",
   paths: [String.raw`(^|!)usr[\\/]share[\\/]dotnet[\\/]`],
 };
+const PHP_RUNTIME: Allowlist = {
+  description: "PHP's own files in an image: PEAR, the extensions (the official php images'), not ours",
+  paths: [String.raw`(^|!)usr[\\/]local[\\/]lib[\\/]php[\\/]`],
+};
+/**
+ * vendor/ under the php projects: Composer's third-party packages (composer audit and Docker Scout cover them). Only
+ * there: elsewhere a vendor/ folder can hold code a repository owns. In the image of a repository with php projects,
+ * any vendor/.
+ */
+const phpVendor = (): Allowlist[] => {
+  const dirs = project.projects.filter((p) => p.type === 'php').map(projectDir);
+  if (!dirs.length) return [];
+  return [
+    {
+      description: "the php projects' Composer packages (vendor/): third-party code, composer audit covers it",
+      paths: dirs.map((d) => `${d === '.' ? '^' : folderPattern(d)}vendor[\\\\/]`),
+    },
+  ];
+};
+const PHP_VENDOR_IMAGE: Allowlist = {
+  description: 'Composer packages installed into the image (vendor/): composer audit and Docker Scout cover them',
+  paths: [String.raw`(^|[\\/!])vendor[\\/]`],
+};
+
 /** bin/ and obj/ under the dotnet projects only: build output, copies of the sources; elsewhere a bin/ can be source */
 const dotnetBuildOutput = (): Allowlist[] => {
   const dirs = project.projects.filter((p) => p.type === 'dotnet').map(projectDir);
@@ -208,8 +232,19 @@ const ALLOWLISTS: Record<Scan, Allowlist[]> = {
     SOURCE_MAPS,
     PYTHON_ENVS,
     ...dotnetBuildOutput(),
+    ...phpVendor(),
   ],
-  image: [NODE_MODULES, NEXT_KEYS, SOURCE_MAPS, NODE_RUNTIME, PYTHON_ENVS, PYTHON_RUNTIME, DOTNET_RUNTIME],
+  image: [
+    NODE_MODULES,
+    NEXT_KEYS,
+    SOURCE_MAPS,
+    NODE_RUNTIME,
+    PYTHON_ENVS,
+    PYTHON_RUNTIME,
+    DOTNET_RUNTIME,
+    PHP_RUNTIME,
+    ...(project.projects.some((p) => p.type === 'php') ? [PHP_VENDOR_IMAGE] : []),
+  ],
 };
 
 const tomlString = (s: string) => JSON.stringify(s); // a JSON string is a valid TOML basic string

@@ -6,7 +6,7 @@
  *   pnpm e2e:audit node-npm                     # some of them
  *
  * Needs the network (the registries answer the audits) and the tools of each case: npm; pnpm and the .NET SDK
- * (8 or later) for `mixed`. Counts aren't checked, since a newly published advisory adds findings: known advisories
+ * (8 or later) for `mixed`; Composer 2.6 or later (and PHP) for `php-composer`. Counts aren't checked, since a newly published advisory adds findings: known advisories
  * are, with their IDs (a public API), area and package manager. The same npm advisory has the same ID through npm and
  * pnpm: both cases check `audit-aa7c1914`.
  */
@@ -45,6 +45,15 @@ const CASES: Case[] = [
       'audit-aa7c1914': { area: 'prod-dependency', ecosystem: 'npm', name: 'qs' }, // the same ID as through npm
       'audit-ad5d12e8': { area: 'prod-dependency', ecosystem: 'nuget', name: 'Newtonsoft.Json' },
       'audit-a2438034': { area: 'dev-dependency', ecosystem: 'nuget', name: 'System.Text.Json' }, // test project only
+    },
+  },
+  {
+    sample: 'php-composer',
+    tools: [/^Composer 2\.\d+/],
+    expect: {
+      'audit-b067a158': { area: 'prod-dependency', ecosystem: 'packagist', name: 'guzzlehttp/guzzle' }, // GHSA, direct
+      'audit-74ca8dd8': { area: 'dev-dependency', ecosystem: 'packagist', name: 'twig/twig' }, // FriendsOfPHP's: a CVE
+      'audit-2ace8ac4': { area: 'prod-dependency', ecosystem: 'packagist', name: 'swiftmailer/swiftmailer' }, // abandoned
     },
   },
 ];

@@ -145,6 +145,27 @@ describe('projects', () => {
     expect(detectProjects([])).toEqual([]);
   });
 
+  it('detection: php by composer.json; a Laravel app is node and php in one folder; a path repository is part of it', () => {
+    expect(
+      detectProjects([
+        'composer.json',
+        'composer.lock',
+        'package.json', // Laravel's Vite front end
+        'package-lock.json',
+        'packages/billing/composer.json', // a path repository: part of the app
+        'test/fixtures/php-composer/composer.json.fixture',
+      ]),
+    ).toEqual([
+      { type: 'node', path: '.' },
+      { type: 'php', path: '.' },
+    ]);
+    // no composer.json at the root: each plugin or theme with its own is a project
+    expect(detectProjects(['wp-content/plugins/shop/composer.json', 'wp-content/themes/acme/composer.json'])).toEqual([
+      { type: 'php', path: 'wp-content/plugins/shop' },
+      { type: 'php', path: 'wp-content/themes/acme' },
+    ]);
+  });
+
   it('defaults for a node project at the root (or none detected) are exactly 0.2.0 DEFAULTS', () => {
     for (const projects of [[{ type: 'node' as const, path: '.' }], []]) {
       const d = defaultsFor(projects);
@@ -176,6 +197,20 @@ describe('projects', () => {
     // at the root, python's code has no fixed folder: "./" takes what nothing else matched
     expect(defaultsFor([{ type: 'python', path: '.' }]).areas.app).toEqual(['./']);
   });
+
+  it('defaults for php: the whole folder is the app, tests/ the tests, vendor/ skipped, p/php added', () => {
+    const laravel = defaultsFor([
+      { type: 'node', path: '.' },
+      { type: 'php', path: '.' },
+    ]);
+    expect(laravel.areas.app).toEqual([...DEFAULTS.areas.app, './']);
+    expect(laravel.areas.tests).toEqual(expect.arrayContaining(['tests/', 'test/']));
+    expect(laravel.pathsIgnore).toEqual([...DEFAULTS.codeql.pathsIgnore, 'vendor']);
+    expect(laravel.semgrepConfigs).toEqual([...DEFAULTS.semgrep.configs, 'p/php']);
+    const nested = defaultsFor([{ type: 'php', path: 'site' }]);
+    expect(nested.areas).toEqual({ app: ['site/'], scripts: ['site/scripts/'], tests: ['site/tests/', 'site/test/'] });
+    expect(nested.pathsIgnore).toEqual(['site/vendor']);
+  });
 });
 
 describe('CodeQL languages', () => {
@@ -188,6 +223,8 @@ describe('CodeQL languages', () => {
     ).toEqual(['javascript']);
     expect(codeqlLanguages([])).toEqual(['javascript']);
     expect(codeqlLanguages([{ type: 'python', path: '.' }])).toEqual(['python']);
+    // no PHP in CodeQL: the check says so (run.mts)
+    expect(codeqlLanguages([{ type: 'php', path: '.' }])).toEqual([]);
     expect(
       codeqlLanguages([
         { type: 'python', path: 'worker' },

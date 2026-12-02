@@ -1,6 +1,6 @@
 # Every push to main: typecheck, Prettier and tests on Linux, Windows and macOS, on the oldest Node scanboard supports
 # and the current one; then the audit check end to end (test/e2e-audit.mts) on Linux and Windows, where spawning npm,
-# pnpm and dotnet differs. Actions are pinned to commit SHAs (the tag in the comment).
+# pnpm, dotnet and composer differs. Actions are pinned to commit SHAs (the tag in the comment).
 name: verify
 
 on:
@@ -60,6 +60,12 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '8.0.x'
+      # the php-composer sample: Composer 2 on PHP; composer audit needs no extension and no vendor/
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm e2e:audit

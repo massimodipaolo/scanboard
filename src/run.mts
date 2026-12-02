@@ -10,7 +10,7 @@
  *   scanboard --save-baseline       # accept the current findings: --baseline then counts only the others
  *   scanboard --baseline            # exit 1 only for open findings not in the baseline (a pre-push hook)
  *
- *   audit    pnpm, npm, pip-audit, dotnet: known vulnerabilities in the dependencies (production and dev, told apart)
+ *   audit    pnpm, npm, pip-audit, dotnet, composer: known vulnerabilities in the dependencies (production and dev, told apart)
  *   scout    Docker Scout: CVEs in the image (OS packages, Node, the npm packages it ships)
  *   secrets  gitleaks (gitleaks.mts): git history, working tree and image, including own .env values
  *   semgrep  Semgrep registry rulesets on the sources, in Docker (semgrep.mts)
@@ -78,6 +78,7 @@ import {
   fromCodeql,
   fromGitleaks,
   fromScout,
+  fromComposerAudit,
   fromDotnetAudit,
   fromNpmAudit,
   fromPipAudit,
@@ -96,6 +97,7 @@ import {
   type Suppression,
   type SuppressionCheck,
 } from './findings.mjs';
+import { checkComposerReport, composerAdvisories, ghsaOf, lockedPackages, type ComposerJson, type ComposerLock } from './composer.mjs';
 import { dotnetVulnerabilities, isTestProject, type DotnetListReport } from './dotnet.mjs';
 import { compareRuns, countedForExit, knownFromResult, saveBaseline, type Baseline } from './changes.mjs';
 import { checkNpmReport, npmAdvisories, type NpmAuditReport, type PackageLock } from './npm.mjs';
@@ -271,6 +273,11 @@ function npm(args: string[], logFile?: WriteStream, cwd = root) {
   if (process.platform !== 'win32') return run('npm', args, { logFile, cwd });
   return collect(spawn('cmd.exe', ['/d', '/s', '/c', 'npm', ...args], { ...spawnOptions, cwd }), { logFile });
 }
+/** Composer on PATH; on Windows its installer's composer.bat, which only cmd.exe starts (fixed arguments, as pnpm). */
+function composer(args: string[], logFile?: WriteStream, cwd = root) {
+  if (process.platform !== 'win32') return run('composer', args, { logFile, cwd });
+  return collect(spawn('cmd.exe', ['/d', '/s', '/c', 'composer', ...args], { ...spawnOptions, cwd }), { logFile });
+}
 /** Quick commands whose answer is needed before going on (git, docker inspect): blocking is fine. */
 function runSync(cmd: string, args: string[]) {
   const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
@@ -333,6 +340,7 @@ const runAudit: Runner = async (logFile) => {
     project.projects.map((p): Promise<AuditPart> => {
       if (p.type === 'node') return auditNode(p, logFile, many);
       if (p.type === 'python') return auditPython(p, logFile);
+      if (p.type === 'php') return auditPhp(p, logFile);
       return auditDotnet(p, logFile);
     }),
   );
@@ -387,6 +395,48 @@ async function auditDotnet(p: ProjectSpec, logFile: WriteStream): Promise<AuditP
   const findings = fromDotnetAudit(vulns, isTest, rel, osv, label);
   const sdk = await run('dotnet', ['--version']);
   return { project: label, target, tool: sdk.status === 0 ? `.NET SDK ${sdk.out}` : undefined, report: rel(reportFile), findings };
+}
+
+/**
+ * A php project: `composer audit --locked`, from composer.lock alone (no vendor/, no PHP extensions needed), with
+ * Composer's plugins off: scanboard runs no code of the repository's. composer.lock tells dev packages from the others
+ * (one run, no --no-dev pass) and gives the locked versions the report leaves out; OSV the severities it lacks.
+ */
+async function auditPhp(p: ProjectSpec, logFile: WriteStream): Promise<AuditPart> {
+  const dir = projectDir(p);
+  const cwd = join(root, dir);
+  const label = `php ${dir}`;
+  const target = `dependencies in ${dir === '.' ? '' : `${dir}/`}composer.lock`;
+  const failed = (problem: string): AuditPart => ({ project: label, target, findings: [], problem: `${label}: ${problem}` });
+  if (!existsSync(join(cwd, 'composer.lock')))
+    return failed('no composer.lock, so its dependencies are not audited (composer update writes one)');
+  const notFound = 'Composer not found: https://getcomposer.org/download/';
+  const r = await composer(['audit', '--format=json', '--locked', '--no-interaction', '--no-plugins'], logFile, cwd);
+  if (r.status === null) return failed(notFound);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(r.out); // exits 1 for vulnerabilities, 2 for abandoned packages: the JSON tells
+  } catch {
+    // cmd.exe's own answer when there's no composer.bat
+    if (process.platform === 'win32' && /not recognized as an internal or external command/i.test(r.err)) return failed(notFound);
+    return failed(`composer audit gave no report (exit ${r.status}): ${tail(r.err || r.out)}`);
+  }
+  const report = checkComposerReport(parsed);
+  if (typeof report === 'string') return failed(`composer audit: ${report}`);
+  const lock = readJson<ComposerLock>(join(cwd, 'composer.lock'));
+  if (!lock) return failed('composer.lock is not valid JSON');
+  const locked = lockedPackages(lock, readJson<ComposerJson>(join(cwd, 'composer.json')));
+  const reportFile = join(out, `php-${slugOf(dir)}.composer-audit.json`);
+  writeFileSync(reportFile, JSON.stringify(report, null, 2));
+  // the GHSA when there is one; the CVE for those only FriendsOfPHP lists (Composer gives them no severity)
+  const ids = composerAdvisories(report).flatMap((a) => {
+    const ghsa = ghsaOf(a);
+    return ghsa ? [ghsa] : a.cve ? [a.cve] : [];
+  });
+  const osv = await lookupOsv(ids, join(out, 'osv-cache.json'));
+  const findings = fromComposerAudit(report, locked, osv, label);
+  const version = /Composer (?:version )?(\d+\.\d+\.\d+)/.exec((await composer(['--version', '--no-ansi'], undefined, cwd)).out)?.[1];
+  return { project: label, target, tool: version ? `Composer ${version}` : undefined, report: rel(reportFile), findings };
 }
 
 /** A name for a project's files in the data folder: "root" for the root, else its path with dashes. */
@@ -694,7 +744,10 @@ function queryPackNote(language: CodeqlLanguage): string {
 const runCodeql: Runner = async (logFile) => {
   const languages = codeqlLanguages(project.projects);
   const target = 'the sources, security-extended queries';
-  if (!languages.length) return unavailable('no project in a language CodeQL analyzes here', target);
+  // CodeQL has no PHP: said, not left to look like a clean scan (Semgrep's p/php covers it)
+  const php = project.projects.some((p) => p.type === 'php');
+  const noPhp = 'CodeQL has no PHP analysis: the php projects are covered by Semgrep (p/php)';
+  if (!languages.length) return unavailable(php ? noPhp : 'no project in a language CodeQL analyzes here', target);
   const started = Date.now();
   const r = await script('codeql', ['--report', 'md,html'], logFile);
   if (r.status !== 0 && r.status !== 1) {
@@ -717,7 +770,7 @@ const runCodeql: Runner = async (logFile) => {
     return languages.length === 1 ? (notes ? `, ${notes}` : '') : `${CODEQL_LANGUAGES[language].label}${notes ? ` (${notes})` : ''}`;
   });
   return withFindings({
-    target: languages.length === 1 ? `${target}${each[0]}` : `${target}: ${each.join('; ')}`,
+    target: `${languages.length === 1 ? `${target}${each[0]}` : `${target}: ${each.join('; ')}`}${php ? `; ${noPhp}` : ''}`,
     tool: `CodeQL ${results.find((x) => x.loaded!.info.codeqlVersion)?.loaded!.info.codeqlVersion ?? ''}`.trim(),
     report: rel(join(project.dirs.codeql, 'results.md')),
     findings: fromCodeql(

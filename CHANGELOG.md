@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0
+
+### Added
+
+- **PHP projects (Composer).** A new project type, `php`: a folder with `composer.json`. `audit` runs
+  `composer audit --locked` (from `composer.lock`, no `vendor/` needed, Composer's plugins off); the lockfile tells
+  dev packages from the others and gives the locked versions, and the fix names the version from the advisory's
+  constraints, with `composer update <pkg> --with-dependencies` or what pulls the package in. Advisories without a
+  GHSA are identified by their CVE, and OSV rates those Composer doesn't. Abandoned packages are `note` findings with
+  their suggested replacement. Semgrep adds `p/php`; gitleaks skips the php projects' `vendor/` and PHP's runtime in
+  an image. CodeQL has no PHP: the check says so, and `init` leaves `codeql` out of a PHP-only repository's checks.
+  `doctor` checks Composer (2.6 or later) and each php project's `composer.lock`. A `php-composer` sample, in the
+  audit end to end on Linux and Windows.
+
 ## 0.5.0
 
 ### Added
