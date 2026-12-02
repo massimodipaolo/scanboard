@@ -249,6 +249,11 @@ command.
 
 ### 8. What scanboard doesn't find
 
+**Status:** the README section is in 0.6.0 (2026-12-02): what the checks can't find (authorization, tenant
+isolation, business logic, authentication design, AI features, what isn't in the repository, unpublished flaws and
+each tool's blind spots), what covers it, and the two deep audits with why they aren't checks. The import is not
+built: still only if such audits become routine.
+
 **Why.** Its scanners don't find broken authorization, tenant isolation or business-logic flaws. Saying so is honest,
 and points to the right tool.
 
@@ -267,7 +272,7 @@ and points to the right tool.
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An LLM audit as a check (Cloudflare's skill, Claude Security)              | Sends the source to a model provider, gives different findings on each run (IDs and suppressions stop meaning anything), costs tokens per run. A separate, deliberate tool: milestone 8. |
 | Checking whether a leaked secret is live (as TruffleHog does)              | Means sending the secret to its provider. A leaked own secret is to rotate anyway.                                                                                                       |
-| Go, Java, Ruby                                                             | No project needs them yet. osv-scanner (milestone 6) would make them cheaper when one does.                                                                                              |
+| Go, Java, Ruby                                                             | No project needs them yet. osv-scanner would make them cheaper when one does (milestone 6 chose the native audits for node).                                                             |
 | Poetry < 2 projects (dependencies only in `[tool.poetry]`)                 | Reported as not supported; a `uv.lock` or requirements file works.                                                                                                                       |
 | .NET secrets outside `.env*` (`appsettings.*.json`, user secrets) as own   | Would need a reliable rule for which values are secrets; gitleaks' generic rules already see committed ones.                                                                             |
 | A standalone binary or Docker image of scanboard for machines without Node | Node 22 is on every machine that runs it so far; `npx` covers the rest.                                                                                                                  |

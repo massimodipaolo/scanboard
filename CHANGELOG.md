@@ -4,6 +4,9 @@
 
 ### Added
 
+- **README: what scanboard doesn't find.** Broken authorization, tenant isolation, business logic, authentication
+  design, AI features, what isn't in the repository, and each tool's blind spots; what covers them, and the deep
+  audits (Claude Security, Cloudflare's security-audit skill) to run on purpose, with why they aren't checks.
 - **`scanboard sbom`: a CycloneDX 1.6 SBOM of each project's production dependencies,** from its lockfile, in
   `<dataDir>/sbom/` (or `--out`). Node, Python and PHP through syft, from its image pinned by digest, with only the
   lockfile's cataloger and no network; .NET from `dotnet list package --include-transitive`, test projects left out.

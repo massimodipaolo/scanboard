@@ -231,5 +231,8 @@ Also remove entries the report lists as unused or expired when the finding is go
 - Scope changes (rule 3), developer workflows that changed (rule 5), fixes verified by running a script instead of
   a test, planned suppressions a fix made unnecessary, and anything you were unsure about.
 - The commits made, and that nothing was pushed.
+- An empty board is no clean bill of health: don't call the project secure. scanboard doesn't find broken
+  authorization, tenant isolation or business-logic flaws (the README's "What scanboard doesn't find"); if you saw a
+  likely one while fixing, list it, with the file and why, as something for a person to check.
 - Anything that looks like a scanboard bug (a wrong area, a broken report, a check that fails for no reason of the
   project's): say so, for https://github.com/websolutespa/scanboard/issues.

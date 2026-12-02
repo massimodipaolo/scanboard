@@ -22,7 +22,8 @@ escalations.
 | `codeql`  | CodeQL                                                                                     | the sources: JavaScript/TypeScript, Python, C# (no PHP: Semgrep covers it) | vulnerable data flows: injection, unsafe file or network use, …                                                                |
 
 It's a developer tool, run when you choose (before a push, after a dependency update), not a CI gate. A full run
-takes as long as the slowest check: Semgrep or CodeQL, a few minutes.
+takes as long as the slowest check: Semgrep or CodeQL, a few minutes. It finds known kinds of problems: a clean board
+doesn't mean a secure app ([what scanboard doesn't find](#what-scanboard-doesnt-find)).
 
 ## Install
 
@@ -314,6 +315,42 @@ A typo is an error, not a silent default: an unknown setting stops every command
   packs, recursively: unzipped straight into `%LOCALAPPDATA%`, a 1-minute scan took 28. `doctor` and the scan warn
   about it. [docs/install-codeql.md](docs/install-codeql.md) has install and upgrade scripts for Windows, Linux and
   macOS that do this.
+
+## What scanboard doesn't find
+
+Its checks look for what can be recognized: published advisories, end-of-life dates, leaked secrets, insecure code
+patterns and the data flows CodeQL models. Flaws that depend on what the application is meant to do, they don't
+find:
+
+- **Broken authorization:** an endpoint without its permission check, one user reading another's order by changing
+  an ID, a role checked only in the UI.
+- **Tenant isolation:** a query without its tenant filter, a cache shared between customers.
+- **Business logic:** a negative quantity, a coupon used twice, a payment step that can be skipped, two requests
+  racing to spend the same balance.
+- **Authentication design:** session lifetime, password reset and invitation flows, a second factor that can be
+  skipped.
+- **AI features:** prompt injection reaching a tool, an agent allowed more than the user it acts for.
+- **What isn't in the repository:** cloud permissions, firewall and WAF rules, the production configuration and its
+  secrets, the headers the hosting adds.
+- **Flaws nobody has published yet,** in the dependencies or in the code; and each tool's own blind spots (CodeQL
+  has no PHP and misses endpoints in `Program.cs`'s top-level statements; Scout and Trivy see the image as built,
+  not the server it runs on).
+
+For those: code review that asks these questions, tests that call each endpoint as each role (and as another
+tenant), and now and then a **deep audit**, run on purpose (before a major release, when taking over a project), with
+the client's agreement where the code is theirs, since these send the source to a model provider:
+
+- **Claude Security** (Anthropic): scans a repository or a change with agents, has each finding checked by others
+  that try to disprove it, and can suggest patches. As a Claude Code plugin (`/claude-security`) or hosted on
+  claude.ai.
+- **Cloudflare's [security-audit skill](https://github.com/cloudflare/security-audit-skill)**, for a coding agent:
+  reconnaissance, hunters assigned from a coverage ledger, a fresh agent to disprove each candidate; it writes
+  `findings.json` and a report.
+
+They aren't scanboard checks, on purpose: scanboard keeps the source on the machine, and its finding IDs and
+suppressions assume the same code gives the same findings, while an LLM audit finds different things on each run
+(Cloudflare notes that one run finds about half of what repeated runs do), and costs tokens every time. Fix what an
+audit confirms as scanboard's findings are fixed: one root cause per commit, with a test that fails before the fix.
 
 ## SBOM
 
