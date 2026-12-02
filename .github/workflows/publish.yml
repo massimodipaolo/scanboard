@@ -1,0 +1,50 @@
+# Publishes package.json's version to npm, started by hand (Actions > publish > Run workflow) from main, after the same
+# checks as verify.yml. npm's trusted publishing: no npm token is stored in GitHub; npm trusts this workflow through
+# GitHub's OIDC token and adds provenance (the package linked to this commit and this run) by itself.
+#
+# Once, on npmjs.com: the package's Settings > Trusted publishing > GitHub Actions, organization websolutespa,
+# repository scanboard, workflow publish.yml, environment npm. The GitHub environment "npm" can require an approval
+# before the job runs (repository Settings > Environments).
+name: publish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # the OIDC token npm's trusted publishing exchanges
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # its npm must be 11.5.1 or later for trusted publishing (checked below)
+          node-version: '26'
+          registry-url: 'https://registry.npmjs.org'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - name: Check npm and the version
+        run: |
+          node -e "const [a,b,c]=process.argv[1].split('.').map(Number); if (a*1e6+b*1e3+c < 11005001) { console.error('npm ' + process.argv[1] + ': trusted publishing needs 11.5.1 or later'); process.exit(1) }" "$(npm --version)"
+          version=$(node -p "require('./package.json').version")
+          if npm view "@websolutespa/scanboard@$version" version >/dev/null 2>&1; then
+            echo "::error::@websolutespa/scanboard@$version is already on npm: bump the version first"
+            exit 1
+          fi
+          echo "Publishing $version"
+      # prepack builds dist/
+      - run: npm publish --provenance

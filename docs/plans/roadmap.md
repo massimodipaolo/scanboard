@@ -48,6 +48,9 @@ Estimates are rough, for one person, spike included. "To confirm" marks what a s
 
 ### 1. CI for scanboard itself, and publishing with provenance
 
+**Status:** written 2026-12-02 (`.github/workflows/verify.yml`, `publish.yml`, `test/e2e-audit.mts`); the end-to-end
+script passes locally on Windows. Left: the first runs on GitHub, and the trusted publisher set up on npmjs.com.
+
 **Why.** There's no workflow in the repository. Much of the code handles Windows (`cmd.exe` for pnpm and npm, 8.3
 temp paths), and Linux and macOS have only been checked by hand. Provenance links the published package to its source
 and build: for a security tool, a credibility point, and Socket shows it.

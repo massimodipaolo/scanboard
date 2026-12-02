@@ -4,6 +4,7 @@
 [![Socket](https://badge.socket.dev/npm/package/@websolutespa/scanboard)](https://socket.dev/npm/package/@websolutespa/scanboard)
 [![node](https://img.shields.io/node/v/@websolutespa/scanboard)](#requirements-and-licences)
 [![MIT](https://img.shields.io/npm/l/@websolutespa/scanboard)](LICENSE)
+[![verify](https://github.com/websolutespa/scanboard/actions/workflows/verify.yml/badge.svg)](https://github.com/websolutespa/scanboard/actions/workflows/verify.yml)
 
 On-demand security checks for **Node (pnpm or npm), Python and .NET** projects, and repositories that mix them, with or
 without Docker: five scanners in parallel, **one board** of every open finding, most urgent first, each with its
@@ -305,6 +306,7 @@ pnpm dev doctor                    # the CLI from source, on this repository (pn
 pnpm scan                          # the same, then the report in the browser
 pnpm build                         # dist/
 pnpm fixtures python-uv            # a sample project, ready to scan: node-npm, python-uv, python-requirements, dotnet-sln, mixed
+pnpm e2e:audit                     # after pnpm build: the audit check on the node-npm and mixed samples (needs npm, pnpm, .NET SDK)
 ```
 
 The samples in `test/fixtures/` have deliberately old packages and vulnerable code. Their manifests and lockfiles are
@@ -315,6 +317,11 @@ outputs recorded from the real tools, which the converters are tested on, are in
 
 Finding IDs are a public API (suppressions refer to them): a change to how one is computed is a major version. A test
 pins the IDs each converter computes.
+
+**CI** (`.github/workflows/verify.yml`): every push to `main` runs `pnpm verify` on Linux, Windows and macOS, on Node 22
+and the current release, and `pnpm e2e:audit` on Linux and Windows. **Releases** are published by
+`.github/workflows/publish.yml`, started by hand from `main` once the version is bumped: the same checks, then
+`npm publish` through npm's trusted publishing, with provenance (no npm token stored in GitHub).
 
 ## Licence
 

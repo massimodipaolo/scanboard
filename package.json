@@ -57,7 +57,8 @@
     "format": "prettier --write .",
     "verify": "pnpm typecheck && prettier --check . && pnpm test",
     "prepack": "pnpm build",
-    "fixtures": "tsx test/fixtures/make.mts"
+    "fixtures": "tsx test/fixtures/make.mts",
+    "e2e:audit": "tsx test/e2e-audit.mts"
   },
   "devDependencies": {
     "@types/node": "^22",
