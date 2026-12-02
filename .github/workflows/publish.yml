@@ -1,10 +1,14 @@
-# Publishes package.json's version to npm, started by hand (Actions > publish > Run workflow) from main, after the same
-# checks as verify.yml. npm's trusted publishing: no npm token is stored in GitHub; npm trusts this workflow through
-# GitHub's OIDC token and adds provenance (the package linked to this commit and this run) by itself.
+# Stages package.json's version on npm, started by hand (Actions > publish > Run workflow) from main, after the same
+# checks as verify.yml. It goes live only when a maintainer approves it with 2FA: npm's staged publishing, so a
+# release needs a person's proof of presence, which CI alone can't give.
 #
-# Once, on npmjs.com: the package's Settings > Trusted publishing > GitHub Actions, organization websolutespa,
-# repository scanboard, workflow publish.yml, environment npm. The GitHub environment "npm" can require an approval
-# before the job runs (repository Settings > Environments).
+#   npm stage list @websolutespa/scanboard     # the staged version and its ID
+#   npm stage approve <id>                     # 2FA, then it's published (or approve it on npmjs.com)
+#
+# npm's trusted publishing: no npm token is stored in GitHub; npm trusts this workflow through GitHub's OIDC token,
+# and the package carries provenance (linked to this commit and this run). Once, on npmjs.com: the package's
+# Settings > Trusted publishing > GitHub Actions, organization websolutespa, repository scanboard, workflow
+# publish.yml, environment npm, with only "stage publish" allowed (npm's recommendation: CI can't publish directly).
 name: publish
 
 on:
@@ -32,7 +36,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # its npm must be 11.5.1 or later for trusted publishing (checked below)
+          # its npm must have trusted publishing (11.5.1+) and staged publishing (checked below)
           node-version: '26'
           registry-url: 'https://registry.npmjs.org'
       - run: pnpm install --frozen-lockfile
@@ -40,11 +44,26 @@ jobs:
       - name: Check npm and the version
         run: |
           node -e "const [a,b,c]=process.argv[1].split('.').map(Number); if (a*1e6+b*1e3+c < 11005001) { console.error('npm ' + process.argv[1] + ': trusted publishing needs 11.5.1 or later'); process.exit(1) }" "$(npm --version)"
+          npm stage --help >/dev/null 2>&1 || { echo "::error::npm $(npm --version) has no staged publishing (npm stage)"; exit 1; }
           version=$(node -p "require('./package.json').version")
           if npm view "@websolutespa/scanboard@$version" version >/dev/null 2>&1; then
             echo "::error::@websolutespa/scanboard@$version is already on npm: bump the version first"
             exit 1
           fi
-          echo "Publishing $version"
-      # prepack builds dist/
-      - run: npm publish --provenance
+          echo "Staging $version"
+      # before npm reads package.json, so the bin it names (dist/cli.mjs) exists; prepack builds again, harmlessly
+      - run: pnpm build
+      - run: npm stage publish --provenance
+      - name: How to approve
+        run: |
+          version=$(node -p "require('./package.json').version")
+          {
+            echo "### @websolutespa/scanboard@$version is staged, not published yet"
+            echo
+            echo "Approve it with 2FA: on npmjs.com (the package's staged versions), or"
+            echo
+            echo '```bash'
+            echo "npm stage list @websolutespa/scanboard"
+            echo "npm stage approve <id>"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

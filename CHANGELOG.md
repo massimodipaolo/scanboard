@@ -22,8 +22,8 @@
 ### Changed
 
 - Without the new options, the exit code is as before.
-- scanboard is published from GitHub Actions (`publish.yml`), with npm provenance; CI runs on Linux, Windows and
-  macOS.
+- scanboard is published from GitHub Actions (`publish.yml`): staged with npm provenance, live once a maintainer
+  approves it with 2FA. CI runs on Linux, Windows and macOS.
 
 ## 0.4.0
 

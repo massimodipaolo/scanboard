@@ -342,7 +342,9 @@ pins the IDs each converter computes.
 **CI** (`.github/workflows/verify.yml`): every push to `main` runs `pnpm verify` on Linux, Windows and macOS, on Node 22
 and the current release, and `pnpm e2e:audit` on Linux and Windows. **Releases** are published by
 `.github/workflows/publish.yml`, started by hand from `main` once the version is bumped: the same checks, then
-`npm publish` through npm's trusted publishing, with provenance (no npm token stored in GitHub).
+`npm stage publish` through npm's trusted publishing, with provenance (no npm token stored in GitHub). The version
+goes live when a maintainer approves it with 2FA (`npm stage list @websolutespa/scanboard`, then
+`npm stage approve <id>`, or on npmjs.com).
 
 ## Licence
 

@@ -63,7 +63,9 @@ and build: for a security tool, a credibility point, and Socket shows it.
 - An audit-only end-to-end job on Ubuntu: build, assemble the `node-npm` and `mixed` samples, run the audit check on
   each and compare the finding count (needs the network: the registries).
 - `.github/workflows/publish.yml`, started by hand (`workflow_dispatch`; this repository uses no tags): build, verify,
-  `npm publish --provenance` with npm's trusted publishing (OIDC), so no npm token is stored in GitHub.
+  `npm stage publish --provenance` with npm's trusted publishing (OIDC), so no npm token is stored in GitHub; the
+  version goes live when a maintainer approves it with 2FA. (First planned as a direct `npm publish`: npm refused it,
+  since the trust relationship allows only staging, which is npm's recommendation.)
 
 **Done when** a push shows three green platforms, and a release is published from the workflow with the provenance
 badge on npm.
