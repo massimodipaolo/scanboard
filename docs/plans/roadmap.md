@@ -1,0 +1,197 @@
+# Roadmap
+
+Written 2026-12-02, after 0.4.0. One file for what comes next: the rules every change keeps, then the milestones in
+the order they're worth doing, then what's out of scope and why. A milestone that grows past a few days gets its own
+plan file next to this one when work on it starts. Its outcome goes in the CHANGELOG, and this file is updated.
+
+What shipped is in the [CHANGELOG](../../CHANGELOG.md): Node (pnpm), Python and .NET projects (0.3.0), npm projects
+(0.4.0). The plan that brought Python and .NET (`docs/plans/multi-ecosystem.md`) is in the git history, up to 0.4.0.
+
+## Rules every milestone keeps
+
+**What scanboard is.** A developer tool, run on demand: deterministic scanners, run locally and in parallel, one board
+of every open finding with its fix. Not a CI gate (options for CI are opt-in), and no LLM inside a check: the same
+code gives the same findings, so suppressions and "fixed" mean something.
+
+**Compatibility.**
+
+1. Finding IDs are a public API: suppressions and commits refer to them. A test pins the IDs each converter computes;
+   changing how one is computed is a major version.
+2. Existing configs stay valid; a new setting has a default that keeps today's behaviour.
+3. Anything that leaves the machine is listed in the README's "What leaves your machine" table, check by check.
+   Never source code; package names and versions to the registries that already serve them; advisory IDs to OSV.
+
+**How a new audit ecosystem is added** (pnpm, npm, PyPI and NuGet were done this way):
+
+- `audit` stays one check, with one adapter per project merged by `mergeAudit`. A project whose tool is missing or
+  fails is a `problem` for that project, never a crash, and doesn't hide the others' findings.
+- The ID key is `${advisory}\0${ecosystem}\0${name}`, with the GHSA as advisory whenever there is one; npm's is
+  `${advisory}\0${name}`, shared by pnpm and npm.
+- Production and dev dependencies told apart, by the tool's own option when it has one.
+- Severity and fixed versions from the tool; what it leaves out from OSV (advisory IDs only, cached 7 days,
+  offline-safe: said in the finding, never an error).
+- A report that isn't the expected shape is an error, never "clean": the npx bug of 0.3.0 was exactly that.
+- A pure converter in `findings.mts` plus a module for the format (`npm.mts`, `python.mts`, `dotnet.mts`), tested on
+  output recorded from the real tool in `test/samples/`.
+- `doctor` (the tool, only when a project needs it), `init`, the README, the `scanboard-fix` skill's fix recipe.
+
+**Sample projects** in `test/fixtures/`: manifests and lockfiles stored as `*.fixture`, so neither Dependabot nor
+scanboard's own detection counts them here; no secret stored in full (`make.mts` writes a random key into the
+assembled copy). `pnpm fixtures <name>` assembles one, ready to scan.
+
+**Before a release:** `pnpm verify`; the packed tarball run through `npm exec` (as npx would) on each sample
+affected; the ID snapshot unchanged unless the version is major; README, CHANGELOG, version.
+
+## Milestones
+
+Estimates are rough, for one person, spike included. "To confirm" marks what a spike has to settle first.
+
+### 1. CI for scanboard itself, and publishing with provenance
+
+**Why.** There's no workflow in the repository. Much of the code handles Windows (`cmd.exe` for pnpm and npm, 8.3
+temp paths), and Linux and macOS have only been checked by hand. Provenance links the published package to its source
+and build: for a security tool, a credibility point, and Socket shows it.
+
+**Scope.**
+
+- `.github/workflows/verify.yml`: `pnpm verify` on Ubuntu, Windows and macOS, Node 22 and the current release, on
+  every push to `main`.
+- An audit-only end-to-end job on Ubuntu: build, assemble the `node-npm` and `mixed` samples, run the audit check on
+  each and compare the finding count (needs the network: the registries).
+- `.github/workflows/publish.yml`, started by hand (`workflow_dispatch`; this repository uses no tags): build, verify,
+  `npm publish --provenance` with npm's trusted publishing (OIDC), so no npm token is stored in GitHub.
+
+**Done when** a push shows three green platforms, and a release is published from the workflow with the provenance
+badge on npm.
+
+**Estimate:** half a day to a day.
+
+### 2. New and fixed since the last run; opt-in exit thresholds; SARIF
+
+**Why.** On a project with 40 open findings, what matters after a change is "you introduced 2, fixed 3". IDs are
+stable, so this is mostly a diff. It also makes a sensible pre-push hook possible: fail on new findings only, never
+on the backlog.
+
+**Scope.**
+
+- Each check, before its result replaces `checks/<check>.json`, compares the new IDs with the previous ones of the same
+  check: `new` and `fixed` stored with the result, with the previous run's commit and date.
+- Reports: a "New since <commit>" marker on findings and a "Fixed since" list; `findings.json` gets the same fields.
+- `--fail-on <severity>`: exit 1 only for open findings at or above it; `--new-only`: only for new ones. Without them,
+  exit codes as today.
+- `--sarif`: `<dataDir>/security/findings.sarif` (SARIF 2.1.0), one result per open finding, the ID as
+  `partialFingerprints`, for GitHub code scanning or editors.
+
+**Open questions.** A team baseline (a file committed to the repository, "the accepted backlog") or only the last run
+on this machine? Start with the last run; a committed baseline only if asked for.
+
+**Done when** two runs around a dependency change show the right new and fixed findings, and a pre-push hook with
+`--fail-on high --new-only` passes on an unchanged backlog.
+
+**Estimate:** 2–3 days (SARIF: about half a day of it).
+
+### 3. PHP projects (Composer)
+
+**Only if PHP projects are real for us** (Laravel, WordPress, Drupal sites): likely the largest coverage gap for a web
+agency.
+
+**Scope.**
+
+- A new project type `php`: a folder with `composer.json` (and `composer.lock`), detected like the others.
+- Audit: `composer audit --format=json --locked` (from the lockfile, no `vendor/` needed) and `--no-dev` for
+  production. To confirm: the JSON's shape and whether it carries a severity (else OSV by the GHSA or CVE); abandoned
+  packages as `note` findings or left out.
+- Fix recipe: `composer update <pkg> --with-dependencies`, or raising the constraint in `composer.json`.
+- Defaults: `vendor/` skipped by gitleaks and Semgrep; `p/php` added to Semgrep; areas from the Laravel layout
+  (`app/`, `routes/`, `tests/`). CodeQL has no PHP: the check says so for these projects instead of staying silent.
+- A `php-composer` sample (a Laravel-shaped app with an old package and a planted SQL injection Semgrep finds).
+
+**Estimate:** 2–3 days, about the size of the npm work plus a project type.
+
+### 4. Runtimes past end of life
+
+**Why.** A project on Node 18, .NET 6 or Python 3.8 no longer gets security fixes, whatever its dependencies say. Clients
+understand that better than a list of CVEs. Deterministic and cheap.
+
+**Scope.**
+
+- Read the runtime each project targets: `engines.node`, `.nvmrc`, `.node-version`; `TargetFramework(s)`;
+  `requires-python`, `.python-version`; `require.php`; and the Dockerfile's `FROM` lines (`node:18-alpine`,
+  `python:3.8-slim`, `mcr.microsoft.com/dotnet/aspnet:6.0`).
+- End-of-life dates from endoflife.date's API (product names only leave the machine), cached like OSV.
+- Findings: past end of life `high`, ending within 90 days `low`, with the date and the version to move to; the file
+  and line where the version is set.
+
+**Open question.** Its own check (`eol`, added to the default list; configs that list `checks` keep theirs) or part of
+`audit`? Leaning towards its own check: a different source and fix, and an `audit` problem shouldn't hide it.
+
+**Estimate:** 1.5–2 days.
+
+### 5. Trivy as an alternative to Docker Scout
+
+**Why.** The image check depends on Docker Desktop's Scout, and Docker Desktop needs a paid subscription for commercial
+use in larger companies. Trivy is free (Apache-2.0), scans images without Docker Desktop, and also finds
+misconfigurations in Dockerfiles, Terraform, Kubernetes manifests and Helm charts, which nothing in scanboard covers
+today.
+
+**Scope.**
+
+- `trivy image --format sarif` (or json) on the same image, its findings converted like Scout's (CVE and package URL).
+- Optionally `trivy config` on the repository for infrastructure-as-code misconfigurations.
+
+**Open question.** IDs start with the check name, so Trivy's findings can't keep `scout-` IDs: a separate `trivy`
+check that a project chooses instead of `scout` in `checks` keeps every promise; suppressions don't carry over
+between the two, and the README says so. Infrastructure as code: inside `trivy` or a check of its own.
+
+**Estimate:** 2–3 days.
+
+### 6. yarn and bun projects
+
+**Why.** They're detected and reported as not supported. Less common in our projects than pnpm and npm, so later.
+
+**Scope (the spike picks one way):**
+
+- Native: yarn 1's `yarn audit --json` (lines of npm 6-style advisories, likely readable by today's `fromAudit`), yarn
+  2+'s `yarn npm audit --json --environment production`, `bun audit --json`. To confirm: each format, whether yarn 1's
+  audit still works against today's registry endpoints, and the production split for each.
+- Or osv-scanner on the lockfile, for all of them (also Go, Maven, Ruby later): one tool, but no production/dev split
+  for most lockfiles and a different advisory source from the native tools.
+- Same advisory and package, same ID as with npm and pnpm.
+
+**Estimate:** 1–3 days, depending on the way chosen.
+
+### 7. SBOM (CycloneDX)
+
+**Only if clients ask for it.** Under the EU Cyber Resilience Act (reporting obligations apply since September 2026,
+the rest from December 2027), makers of products with digital elements sold in the EU need an SBOM for each release. Check with the clients before building this.
+
+**Scope.** `scanboard sbom`: one CycloneDX JSON per project, from its lockfile, without the network. Candidates: npm's own
+`sbom` command, the CycloneDX tools per ecosystem, or syft for all of them; the spike picks. Not a check (no findings): a
+command.
+
+**Estimate:** 1–2 days.
+
+### 8. What scanboard doesn't find
+
+**Why.** Its scanners don't find broken authorization, tenant isolation or business-logic flaws. Saying so is honest,
+and points to the right tool.
+
+**Scope.**
+
+- Now: a README section naming those limits and suggesting an occasional deep audit, run on purpose and with the
+  client's agreement where the code is theirs: Cloudflare's security-audit skill, or Claude Security.
+- Only if such audits become routine: importing a finished audit's findings (Cloudflare's `findings.json`, or a SARIF
+  file) into the board as a dated, imported source, without scanboard running anything.
+
+**Estimate:** an hour for the section; 1–2 days for the import, if ever.
+
+## Out of scope, and why
+
+| Idea                                                                       | Why not (for now)                                                                                                                                                                        |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An LLM audit as a check (Cloudflare's skill, Claude Security)              | Sends the source to a model provider, gives different findings on each run (IDs and suppressions stop meaning anything), costs tokens per run. A separate, deliberate tool: milestone 8. |
+| Checking whether a leaked secret is live (as TruffleHog does)              | Means sending the secret to its provider. A leaked own secret is to rotate anyway.                                                                                                       |
+| Go, Java, Ruby                                                             | No project needs them yet. osv-scanner (milestone 6) would make them cheaper when one does.                                                                                              |
+| Poetry < 2 projects (dependencies only in `[tool.poetry]`)                 | Reported as not supported; a `uv.lock` or requirements file works.                                                                                                                       |
+| .NET secrets outside `.env*` (`appsettings.*.json`, user secrets) as own   | Would need a reliable rule for which values are secrets; gitleaks' generic rules already see committed ones.                                                                             |
+| A standalone binary or Docker image of scanboard for machines without Node | Node 22 is on every machine that runs it so far; `npx` covers the rest.                                                                                                                  |
