@@ -168,6 +168,16 @@ understand that better than a list of CVEs. Deterministic and cheap.
 
 ### 5. Trivy as an alternative to Docker Scout
 
+**Status:** done in 0.6.0 (2026-12-02), as a separate `trivy` check a project lists instead of `scout` (the open
+question below). Changes from the plan:
+
+- `--format json` rather than SARIF: it has the package URL, the install path, the status (`will_not_fix`) and the
+  OS's end of life, which SARIF flattens.
+- Trivy runs from its image, pinned by digest after the March 2026 compromise (GHSA-69fq-xp46-6x23), on a
+  `docker save` export (no Docker socket mounted), with its database in a shared Docker volume.
+- Not done: infrastructure as code (`trivy config`): a follow-up, as its own check, since its findings are about the
+  repository's files, not the image.
+
 **Why.** The image check depends on Docker Desktop's Scout, and Docker Desktop needs a paid subscription for commercial
 use in larger companies. Trivy is free (Apache-2.0), scans images without Docker Desktop, and also finds
 misconfigurations in Dockerfiles, Terraform, Kubernetes manifests and Helm charts, which nothing in scanboard covers

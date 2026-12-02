@@ -13,11 +13,12 @@
  *   audit    pnpm, npm, pip-audit, dotnet, composer: known vulnerabilities in the dependencies (production and dev, told apart)
  *   eol      endoflife.date (eol.mts): runtimes, frameworks and base images past their end of life
  *   scout    Docker Scout: CVEs in the image (OS packages, Node, the npm packages it ships)
+ *   trivy    Trivy (trivy.mts), the alternative to scout a config chooses: the same, free, nothing leaves the machine
  *   secrets  gitleaks (gitleaks.mts): git history, working tree and image, including own .env values
  *   semgrep  Semgrep registry rulesets on the sources, in Docker (semgrep.mts)
  *   codeql   CodeQL security-extended queries on the sources (codeql.mts; reuses the database when unchanged)
  *
- * Settings: scanboard.config.json (src/config.mts). The checks run in parallel (with --build, scout and secrets wait
+ * Settings: scanboard.config.json (src/config.mts). The checks run in parallel (with --build, scout, trivy and secrets wait
  * for the image), each one's output in its own log.
  *
  * Output in <dataDir>/security/:
@@ -80,6 +81,7 @@ import {
   fromCodeql,
   fromGitleaks,
   fromScout,
+  fromTrivy,
   fromComposerAudit,
   fromDotnetAudit,
   fromEol,
@@ -105,6 +107,7 @@ import { dotnetVulnerabilities, isTestProject, type DotnetListReport } from './d
 import { compareRuns, countedForExit, knownFromResult, saveBaseline, type Baseline } from './changes.mjs';
 import { checkNpmReport, npmAdvisories, type NpmAuditReport, type PackageLock } from './npm.mjs';
 import { lookupOsv } from './osv.mjs';
+import { checkTrivyReport, TRIVY_CACHE_VOLUME, TRIVY_IMAGE, TRIVY_VERSION, trivyOs } from './trivy.mjs';
 import {
   isDevRequirements,
   normalizeName,
@@ -118,12 +121,13 @@ import {
 import { renderHtmlReport } from './report-html.mjs';
 import { toSarif } from './sarif.mjs';
 
-const USAGE = `Usage: scanboard [audit] [eol] [scout] [secrets] [semgrep] [codeql] [--build] [--image <name>] [--report-only] [--open]
+const USAGE = `Usage: scanboard [audit] [eol] [scout] [trivy] [secrets] [semgrep] [codeql] [--build] [--image <name>] [--report-only] [--open]
                  [--fail-on <severity>] [--baseline] [--save-baseline]
 
-  audit | eol | scout | secrets | semgrep | codeql   the checks to run (default: "checks" in scanboard.config.json, or all)
+  audit | eol | scout | trivy | secrets | semgrep | codeql
+                   the checks to run (default: "checks" in scanboard.config.json, or all but trivy)
   --build          rebuild the Docker image first (docker build --pull, with image.* from scanboard.config.json)
-  --image <name>   image for scout and the image secret scan (default: image.name, or <folder>:local)
+  --image <name>   image for scout, trivy and the image secret scan (default: image.name, or <folder>:local)
   --report-only    run nothing: rebuild the reports and findings.json from the last results
   --open           open report.html in the browser at the end
   --fail-on <sev>  exit 1 only for open findings of this severity or above: critical, high, medium, low, note (default)
@@ -196,7 +200,7 @@ const imageName = opts.image ?? project.imageName;
 const areas = project.config.areas;
 const rel = (p: string) => relative(root, p).replace(/\\/g, '/');
 
-const needsImage = selected.includes('scout') || selected.includes('secrets');
+const needsImage = selected.includes('scout') || selected.includes('trivy') || selected.includes('secrets');
 const t0 = performance.now();
 const elapsed = () => performance.now() - t0;
 function log(msg: string) {
@@ -672,7 +676,8 @@ const runScout: Runner = async (logFile) => {
   const target = `image \`${imageName}\``;
   const image = imageState();
   if (!image.ok) return unavailable(image.reason, target);
-  if (runSync('docker', ['scout', 'version']).status !== 0) return unavailable('the docker scout plugin is not installed', target);
+  if (runSync('docker', ['scout', 'version']).status !== 0)
+    return unavailable('the docker scout plugin is not installed (or list "trivy" in "checks" instead)', target);
   const sarifPath = join(out, 'scout.sarif');
   const r = await run('docker', ['scout', 'cves', imageName, '--format', 'sarif', '--output', sarifPath], { logFile });
   if (r.status !== 0) return { status: 'error', reason: `docker scout failed: ${tail(r.err)}`, target: image.target, findings: [] };
@@ -683,6 +688,75 @@ const runScout: Runner = async (logFile) => {
     tool: driver ? `${driver.name ?? 'docker scout'} ${driver.version ?? ''}`.trim() : undefined,
     report: rel(sarifPath),
     findings: fromScout(sarif, imageName),
+  });
+};
+
+/**
+ * Trivy (trivy.mts) from its image pinned by digest. The image goes in as a `docker save` archive, so the Docker
+ * socket is never handed to a container; the vulnerability database stays in a shared volume between runs.
+ */
+const runTrivy: Runner = async (logFile) => {
+  const target = `image \`${imageName}\``;
+  const image = imageState();
+  if (!image.ok) return unavailable(image.reason, target);
+  const work = join(project.dirs.data, 'trivy');
+  mkdirSync(work, { recursive: true });
+  const archive = join(work, 'image.tar');
+  const resultsPath = join(work, 'results.json');
+  rmSync(resultsPath, { force: true });
+  try {
+    const saved = await run('docker', ['save', '-o', archive, imageName], { logFile, keepOut: false });
+    if (saved.status !== 0)
+      return { status: 'error', reason: `docker save failed: ${tail(saved.err)}`, target: image.target, findings: [] };
+    // trivy exits 0 with findings too (no --exit-code): a failure is a failure
+    const r = await run(
+      'docker',
+      [
+        'run',
+        '--rm',
+        '--mount',
+        `type=bind,source=${work},target=/work`,
+        '--mount',
+        `type=volume,source=${TRIVY_CACHE_VOLUME},target=/root/.cache/trivy`,
+        TRIVY_IMAGE,
+        'image',
+        '--input',
+        '/work/image.tar',
+        '--scanners',
+        'vuln',
+        // nothing but the database download: no telemetry, no version check
+        '--disable-telemetry',
+        '--skip-version-check',
+        '--offline-scan',
+        '--format',
+        'json',
+        '--output',
+        '/work/results.json',
+      ],
+      { logFile, keepOut: false },
+    );
+    if (r.status !== 0) return { status: 'error', reason: `trivy failed: ${tail(r.err)}`, target: image.target, findings: [] };
+  } finally {
+    rmSync(archive, { force: true });
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(resultsPath, 'utf8'));
+  } catch (e) {
+    return { status: 'error', reason: `trivy wrote no report: ${(e as Error).message}`, target: image.target, findings: [] };
+  } finally {
+    rmSync(resultsPath, { force: true }); // kept as trivy.json, next to the other reports
+  }
+  const report = checkTrivyReport(parsed);
+  if (typeof report === 'string') return { status: 'error', reason: `trivy: ${report}`, target: image.target, findings: [] };
+  const reportPath = join(out, 'trivy.json');
+  writeFileSync(reportPath, JSON.stringify(report, null, 2));
+  const os = trivyOs(report);
+  return withFindings({
+    target: os ? `${image.target} (${os})` : image.target,
+    tool: `Trivy ${report.Trivy?.Version ?? TRIVY_VERSION}`,
+    report: rel(reportPath),
+    findings: fromTrivy(report, imageName),
   });
 };
 
@@ -824,12 +898,13 @@ const RUNNERS: Record<Check, Runner> = {
   audit: runAudit,
   eol: runEol,
   scout: runScout,
+  trivy: runTrivy,
   secrets: runSecrets,
   semgrep: runSemgrep,
   codeql: runCodeql,
 };
-/** Scout and the image secret scan read the image: with --build they wait for it, the others start at once. */
-const NEEDS_IMAGE: Check[] = ['scout', 'secrets'];
+/** Scout, Trivy and the image secret scan read the image: with --build they wait for it, the others start at once. */
+const NEEDS_IMAGE: Check[] = ['scout', 'trivy', 'secrets'];
 
 // ---------- running checks: one marker file each, so the report (and another run) can tell
 

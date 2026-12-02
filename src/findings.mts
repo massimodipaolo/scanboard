@@ -21,6 +21,7 @@ import {
 } from './composer.mjs';
 import type { DotnetVulnerability } from './dotnet.mjs';
 import type { EolHit, EolRelease } from './eol.mjs';
+import { trivyVulnerabilities, type TrivyReport } from './trivy.mjs';
 import { directDependents, fixedFromRange, installedVersions, type NpmAuditReport, type PackageLock } from './npm.mjs';
 import { normalizeName, type PipAuditReport } from './python.mjs';
 
@@ -836,6 +837,73 @@ export function fromScout(sarif: ScoutSarif, image: string): SecurityFinding[] {
   });
 }
 
+// ---------- trivy image --format json (trivy.mts)
+
+const TRIVY_SEVERITY: Record<string, Severity> = { CRITICAL: 'critical', HIGH: 'high', MEDIUM: 'medium', LOW: 'low' };
+
+/**
+ * Findings from Trivy's report on the image. One per vulnerability and package (as Scout's: the ID, the package URL
+ * without its qualifiers), whatever the number of places it was found (a package copied twice in node_modules). The
+ * severity is Trivy's (the distribution's rating for OS packages); the score the CVSS 3 base score of the source it
+ * rated with. The fix, the lowest fixed version above the installed one.
+ */
+export function fromTrivy(report: TrivyReport, image: string): SecurityFinding[] {
+  const byId = new Map<string, { f: SecurityFinding; paths: Set<string>; status?: string }>();
+  for (const { v, result } of trivyVulnerabilities(report)) {
+    const purl = v.PkgIdentifier?.PURL ?? '';
+    const pkg = purl ? parsePurl(purl) : { ecosystem: result.Type ?? 'unknown', name: v.PkgName, version: v.InstalledVersion };
+    const id = idOf('trivy', `${v.VulnerabilityID}\0${purl ? purl.split('?')[0] : `${pkg.ecosystem}/${pkg.name}@${pkg.version}`}`);
+    const seen = byId.get(id);
+    if (seen) {
+      if (v.PkgPath) seen.paths.add(v.PkgPath);
+      continue;
+    }
+    const cvss = v.CVSS ?? {};
+    const score = (v.SeveritySource ? cvss[v.SeveritySource]?.V3Score : undefined) ?? cvss.nvd?.V3Score ?? cvss.ghsa?.V3Score;
+    const severity = TRIVY_SEVERITY[v.Severity?.toUpperCase()] ?? (score !== undefined ? severityOfScore(score) : 'medium');
+    const fixedIn = v.FixedVersion ? lowestAbove(v.FixedVersion.split(/\s*,\s*/).filter(Boolean), v.InstalledVersion) : undefined;
+    const os = result.Class === 'os-pkgs';
+    const upgrade =
+      result.Type === 'alpine' ? 'apk upgrade' : /debian|ubuntu/.test(result.Type ?? '') ? 'apt-get upgrade' : 'its package manager';
+    const fix = !fixedIn
+      ? v.Status === 'will_not_fix'
+        ? `The distribution won't fix it in ${pkg.name}: check whether the app uses the affected part; a newer base image release may drop or replace the package.`
+        : 'No fixed version yet: check whether the app uses the affected part, and re-check later.'
+      : os
+        ? `Fixed in ${pkg.ecosystem} package ${pkg.name} ${fixedIn}: rebuild on a newer base image (docker build --pull), or upgrade the package in the Dockerfile (${upgrade}), then re-scan.`
+        : /(^|\/)usr\/local\/lib\/node_modules\/(npm|corepack)\//.test(v.PkgPath ?? '')
+          ? `Fixed in ${pkg.name} ${fixedIn}, inside the npm that the Node.js base image ships: rebuild on a newer base image, or leave npm out of the final stage, then re-scan.`
+          : `Upgrade ${pkg.name} to ${fixedIn} (via the dependency that ships it), rebuild the image and re-scan.`;
+    const f: SecurityFinding = {
+      id,
+      check: 'trivy',
+      severity,
+      score,
+      area: 'image',
+      rule: v.VulnerabilityID,
+      title: v.Title
+        ? `${v.VulnerabilityID} in ${pkg.name} ${pkg.version}: ${v.Title}`
+        : `${v.VulnerabilityID} in ${pkg.name} ${pkg.version}`,
+      location: `${image}: ${pkg.ecosystem}/${pkg.name}@${pkg.version}`,
+      package: { name: pkg.name, version: pkg.version, ecosystem: pkg.ecosystem, fixedIn },
+      fixable: !!fixedIn,
+      fix,
+      url: v.PrimaryURL,
+    };
+    byId.set(id, { f, paths: new Set(v.PkgPath ? [v.PkgPath] : []), status: v.Status });
+  }
+  return [...byId.values()].map(({ f, paths, status }) => {
+    const list = [...paths].sort();
+    f.details = [
+      list.length ? `files: ${list.slice(0, 3).join(', ')}${list.length > 3 ? '…' : ''}` : '',
+      status && status !== 'fixed' && status !== 'affected' ? `status: ${status.replace(/_/g, ' ')}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return f;
+  });
+}
+
 // ---------- suppressions
 
 export interface SuppressionCheck {
@@ -919,6 +987,7 @@ export function byPriority(a: SecurityFinding, b: SecurityFinding): number {
 export const CHECK_LABEL: Record<Check, string> = {
   audit: 'dependency audit',
   eol: 'end of life',
+  trivy: 'Trivy',
   scout: 'Docker Scout',
   secrets: 'gitleaks',
   semgrep: 'Semgrep',

@@ -18,6 +18,7 @@ import {
   type Project,
   type ProjectSpec,
 } from './config.mjs';
+import { TRIVY_CACHE_VOLUME, TRIVY_VERSION } from './trivy.mjs';
 
 type Check = (typeof ALL_CHECKS)[number];
 
@@ -160,10 +161,11 @@ if (phpProjects.length && uses('audit')) {
 if (phpProjects.length && uses('codeql'))
   add('note', 'codeql', 'CodeQL has no PHP analysis: the php projects are covered by Semgrep (p/php)');
 
-// the image: Scout reads it, and the secret scan too when the project builds one
+// the image: Scout or Trivy reads it, and the secret scan too when the project builds one
 const dockerfile = project && (project.config.image.dockerfile ?? join(project.config.image.context, 'Dockerfile')).replace(/\\/g, '/');
 const hasDockerfile = !!dockerfile && existsSync(join(root, dockerfile));
-const imageUsers: Check[] = uses('scout') ? ['scout'] : [];
+const imageUsers: Check[] = (['scout', 'trivy'] as const).filter((c) => uses(c));
+const scanners = imageUsers.join(' and ');
 if (uses('secrets') && hasDockerfile) imageUsers.push('secrets');
 
 const docker = run('docker', ['version', '--format', '{{.Server.Version}}']);
@@ -180,18 +182,33 @@ if (docker.ok && uses('scout')) {
     scout.ok
       ? firstLine(scout.out.replace(/^.*?version:?\s*/is, 'version '))
       : 'plugin missing: the scout check is skipped (it comes with Docker Desktop; without it: ' +
-          'https://github.com/websolutespa/scanboard/blob/main/docs/install-docker-scout.md)',
+          'https://github.com/websolutespa/scanboard/blob/main/docs/install-docker-scout.md, or "trivy" in "checks" instead)',
   );
 }
+if (docker.ok && uses('trivy')) {
+  // its database: downloaded at the first run into a volume every repository shares, refreshed when a day old
+  const cache = run('docker', ['volume', 'inspect', TRIVY_CACHE_VOLUME, '--format', '{{.CreatedAt}}']);
+  add(
+    'ok',
+    'trivy',
+    `${TRIVY_VERSION}, its image pinned by digest; ${
+      cache.ok
+        ? `database in the Docker volume ${TRIVY_CACHE_VOLUME}`
+        : `database downloaded at the first run (about 150 MB, nearly 2 GB unpacked, into the Docker volume ${TRIVY_CACHE_VOLUME}; nothing about the image is sent)`
+    }`,
+  );
+}
+if (uses('scout') && uses('trivy'))
+  add('note', 'image', `scout and trivy are both in "checks": they report the image's CVEs twice, keep one of them`);
 if (project) {
   const image = docker.ok ? run('docker', ['image', 'inspect', project.imageName, '--format', '{{.Created}}']) : undefined;
   if (image?.ok) add('ok', 'image', `${project.imageName} built ${new Date(image.out).toLocaleString('en-GB')}`);
-  else if (!imageUsers.length) add('ok', 'image', `not used: no ${dockerfile}, and scout isn't in "checks"`);
+  else if (!imageUsers.length) add('ok', 'image', `not used: no ${dockerfile}, and neither scout nor trivy is in "checks"`);
   else if (!hasDockerfile)
     add(
       'warn',
       'image',
-      `scout is in "checks" but there's no ${dockerfile} to build ${project.imageName}: set image.context or image.dockerfile, or take scout out of "checks"`,
+      `${scanners} ${imageUsers.length > 1 ? 'are' : 'is'} in "checks" but there's no ${dockerfile} to build ${project.imageName}: set image.context or image.dockerfile, or take ${scanners} out of "checks"`,
     );
   else if (docker.ok) add('warn', 'image', `${project.imageName} not built yet: scanboard --build builds it`);
 }

@@ -4,6 +4,16 @@
 
 ### Added
 
+- **`trivy`: the image check without Docker Scout.** Trivy finds the CVEs in the image's OS packages and in the
+  language packages it ships, free and without a Docker account: a project lists `trivy` instead of `scout` in
+  `checks` (not in the defaults: both would report the same CVEs twice, and `doctor` says so). It runs from its
+  official image pinned by digest (`aquasec/trivy:0.76.2@sha256:…`), on a `docker save` export of the image (no
+  Docker socket in a container), with telemetry and the version check off; its database is cached in the Docker
+  volume `scanboard-trivy-cache`, shared by every repository. One finding per advisory and package version, the files
+  it was found in, the lowest fixed version above the installed one, and a fix that tells the npm bundled in a
+  Node.js base image from the app's packages. The target names the OS and says when it's past its end of life.
+  `init` chooses `trivy` when there's a Dockerfile but no Scout plugin; `doctor` shows Trivy's version and its
+  database.
 - **`eol`: runtimes, frameworks and base images past their end of life,** a new check, against endoflife.date's
   catalogue. Runtimes (`.nvmrc`, `engines.node`, `.python-version`, `requires-python`, `TargetFramework`,
   `require.php`…), the frameworks among each project's direct dependencies at their locked version (Next.js, Angular,

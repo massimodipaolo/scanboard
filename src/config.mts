@@ -15,7 +15,9 @@ import { isTestProject } from './dotnet.mjs';
 export const CONFIG_FILE = 'scanboard.config.json';
 export const SUPPRESSIONS_FILE = 'scanboard.suppressions.json';
 
-export const ALL_CHECKS = ['audit', 'eol', 'scout', 'secrets', 'semgrep', 'codeql'] as const;
+export const ALL_CHECKS = ['audit', 'eol', 'scout', 'trivy', 'secrets', 'semgrep', 'codeql'] as const;
+/** trivy is the alternative to scout a project chooses in "checks": both would report the image's CVEs twice */
+export const DEFAULT_CHECKS = ALL_CHECKS.filter((c) => c !== 'trivy');
 
 export const PROJECT_TYPES = ['node', 'python', 'dotnet', 'php'] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
@@ -57,7 +59,7 @@ export interface ScanboardConfig {
 
 export const DEFAULTS: ScanboardConfig = {
   dataDir: '.scanboard',
-  checks: [...ALL_CHECKS],
+  checks: [...DEFAULT_CHECKS],
   image: { context: '.', buildArgs: [] },
   areas: {
     app: ['src/', 'app/', 'pages/', 'components/', 'lib/', 'middleware.ts', 'middleware.js', 'proxy.ts', 'proxy.js'],

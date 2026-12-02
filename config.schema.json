@@ -30,15 +30,15 @@
       }
     },
     "checks": {
-      "description": "The checks `scanboard` runs when none is named.",
+      "description": "The checks `scanboard` runs when none is named. `trivy` is the alternative to `scout`: list one of them.",
       "type": "array",
-      "items": { "enum": ["audit", "eol", "scout", "secrets", "semgrep", "codeql"] },
+      "items": { "enum": ["audit", "eol", "scout", "trivy", "secrets", "semgrep", "codeql"] },
       "minItems": 1,
       "uniqueItems": true,
       "default": ["audit", "eol", "scout", "secrets", "semgrep", "codeql"]
     },
     "image": {
-      "description": "The Docker image Scout and the image secret scan read, and how `scanboard --build` builds it.",
+      "description": "The Docker image Scout (or Trivy) and the image secret scan read, and how `scanboard --build` builds it.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

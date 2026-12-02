@@ -16,6 +16,7 @@ escalations.
 | `audit`   | `pnpm audit` or `npm audit` · uv + pip-audit · `dotnet list package` · `composer audit` | each project's lockfile or packages                                        | published advisories for the dependencies, production and dev told apart                                                       |
 | `eol`     | endoflife.date                                                                          | runtimes, frameworks, base images                                          | Node, Python, PHP, .NET; Laravel, Drupal, Next.js, Django, Umbraco…; base images past (or within 90 days of) their end of life |
 | `scout`   | Docker Scout                                                                            | the built image                                                            | CVEs in OS packages and every npm, PyPI or NuGet package the image ships                                                       |
+| `trivy`   | Trivy (in Docker)                                                                       | the built image                                                            | the same as `scout`, free and without a Docker account: the alternative a project chooses in `checks`                          |
 | `secrets` | gitleaks                                                                                | git history, working tree, image                                           | secrets outside `.env*`: committed, in build output or logs, baked into the image                                              |
 | `semgrep` | Semgrep (in Docker)                                                                     | the sources, Dockerfiles                                                   | insecure patterns and configuration, from the registry rulesets                                                                |
 | `codeql`  | CodeQL                                                                                  | the sources: JavaScript/TypeScript, Python, C# (no PHP: Semgrep covers it) | vulnerable data flows: injection, unsafe file or network use, …                                                                |
@@ -86,7 +87,7 @@ The repository root is the nearest folder with `scanboard.config.json`, else the
 ```bash
 scanboard                     # the configured checks (default all six), in parallel; then the report
 scanboard audit scout         # some checks; the others keep their last result in the report
-scanboard --build             # rebuild the image first (scout and the image secret scan read it)
+scanboard --build             # rebuild the image first (scout or trivy, and the image secret scan read it)
 scanboard --report-only       # no scan: rewrite the report (after editing scanboard.suppressions.json)
 scanboard --open              # then open report.html in the browser (with a scan or --report-only)
 scanboard --fail-on high      # exit 1 only for open findings of that severity or above
@@ -189,8 +190,8 @@ completion). The defaults marked † follow the projects: below, those of a node
 | ---------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `dataDir`              | `.scanboard`                                                               | git-ignored folder for all output (`security/`, `codeql/`, `gitleaks/`, `semgrep/`)                          |
 | `projects`             | detected                                                                   | the projects in the repository: `{ "type": "node" \| "python" \| "dotnet" \| "php", "path" }` (see Projects) |
-| `checks`               | all six                                                                    | what `scanboard` runs when no check is named                                                                 |
-| `image.name`           | `<folder>:local`                                                           | the image Scout and the image secret scan read                                                               |
+| `checks`               | all six (not `trivy`)                                                      | what `scanboard` runs when no check is named; `trivy` in place of `scout` to scan the image with Trivy       |
+| `image.name`           | `<folder>:local`                                                           | the image Scout (or Trivy) and the image secret scan read                                                    |
 | `image.context`        | `.`                                                                        | `docker build` context for `--build`                                                                         |
 | `image.dockerfile`     | —                                                                          | when it isn't `<context>/Dockerfile`                                                                         |
 | `image.buildArgs`      | `[]`                                                                       | extra `docker build` arguments (e.g. a `--secret`)                                                           |
@@ -266,6 +267,17 @@ A typo is an error, not a silent default: an unknown setting stops every command
 
 - **scout:** `docker scout cves` on the image as built: rebuild it after code or Dockerfile changes (`--build`, which
   also pulls the newest base image).
+- **trivy:** the alternative to scout, for a Docker without the Scout plugin (Docker Engine on Linux, a CI runner) or
+  a team that doesn't want a Docker account involved: `"checks"` lists `trivy` instead of `scout` (`init` chooses it
+  when the plugin is missing; with both, `doctor` notes that the image's CVEs are reported twice). Trivy runs from its
+  official image, pinned to a release by digest (`aquasec/trivy:0.76.2@sha256:…`: in March 2026 a compromised release
+  and Docker Hub tags were published, and only digest references were safe), on a `docker save` export of the image:
+  the Docker socket is never handed to a container. Its vulnerability database (about 150 MB to download, nearly 2 GB
+  unpacked) lives in the Docker volume `scanboard-trivy-cache`, shared by every repository, and is refreshed when a
+  day old; a run with it fresh takes seconds. The OS packages are rated by the distribution, the rest by GitHub's
+  advisories; the target names the OS and says when the distribution no longer fixes it. Its report is `trivy.json`.
+  IDs start with the check (`trivy-…`), so suppressions written for scout's findings don't carry over: moving from
+  one to the other, suppress again what still applies.
 - **secrets:** gitleaks on every commit of every branch, on the working tree including git-ignored files (build
   output, logs, local data), and on the image's filesystem. Besides gitleaks' rules it looks for the literal values
   of the project's secrets (variables named like `KEY`, `TOKEN`, `SECRET`, `PASSWORD` in `.env*`), which reach
@@ -311,7 +323,8 @@ Then `/scanboard-fix`, optionally with finding IDs, a check name or a minimum se
 ## What leaves your machine
 
 scanboard has no telemetry, and the source code never leaves the machine: the scans run locally. What the checks send
-is package names and versions, advisory IDs, and Scout's package identifiers.
+is package names and versions, advisory IDs, and Scout's package identifiers (Trivy's are none: it downloads its
+database and matches locally).
 
 | Check                        | Sends                                                                                                                                                                               | To                                                      |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -322,6 +335,7 @@ is package names and versions, advisory IDs, and Scout's package identifiers.
 | `audit`, python, dotnet, php | advisory IDs only, never a package list, to fill in severities and fixed versions (cached 7 days)                                                                                   | [OSV](https://osv.dev)                                  |
 | `eol`                        | nothing about the project: the whole catalogue is downloaded                                                                                                                        | endoflife.date                                          |
 | `scout`                      | the image's package identifiers (PURLs) and layer digests, not the image; Docker [doesn't keep them](https://docs.docker.com/scout/deep-dive/data-handling/) after a local analysis | Docker Scout                                            |
+| `trivy`                      | nothing about the image: the vulnerability database is downloaded; telemetry and the version check off                                                                              | mirror.gcr.io or ghcr.io; Docker Hub for its image      |
 | `secrets`                    | nothing: gitleaks reads the git history, the working tree and an export of the image locally                                                                                        |                                                         |
 | `semgrep`                    | the rulesets' names, to download them (and the sign-in, with `SEMGREP_APP_TOKEN`); `semgrep scan` uploads no code and no results, and its metrics are off                           | semgrep.dev; Docker Hub for the `semgrep/semgrep` image |
 | `codeql`                     | nothing about the code: the query packs are downloaded                                                                                                                              | GitHub's container registry (ghcr.io)                   |
@@ -339,7 +353,8 @@ written locally, and the HTML report loads nothing from the network.
 | uv, pip-audit   | audit of python projects                                   | free (MIT / Apache-2.0); e.g. `pipx install uv pip-audit`                                                 |
 | .NET SDK ≥ 8    | audit of dotnet projects                                   | free (MIT)                                                                                                |
 | Composer ≥ 2.6  | audit of php projects (with PHP, which it runs on)         | free (MIT)                                                                                                |
-| Docker          | scout, semgrep, image scans                                | Docker Desktop needs a paid subscription for commercial use in larger companies; check yours covers Scout |
+| Docker          | scout or trivy, semgrep, image scans                       | Docker Desktop needs a paid subscription for commercial use in larger companies; check yours covers Scout |
+| Trivy           | trivy (run from its image: nothing to install)             | free (Apache-2.0)                                                                                         |
 | gitleaks        | secrets                                                    | MIT                                                                                                       |
 | Semgrep         | semgrep                                                    | CLI and community registry rules free; Pro rules and engine paid                                          |
 | CodeQL CLI      | codeql                                                     | free only for open-source code; **anything else needs GitHub Code Security** (see below)                  |

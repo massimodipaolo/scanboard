@@ -12,6 +12,10 @@ describe('scanboard.config.json', () => {
     expect(DEFAULTS.checks).toEqual(['audit', 'eol', 'scout', 'secrets', 'semgrep', 'codeql']);
   });
 
+  it('trivy: a check a project chooses in place of scout, never a default', () => {
+    expect(parseConfig({ checks: ['trivy', 'audit'] }).checks).toEqual(['audit', 'trivy']);
+  });
+
   it('a full config: each setting taken, checks kept in the standard order', () => {
     const c = parseConfig({
       $schema: './node_modules/@websolutespa/scanboard/config.schema.json',
@@ -48,7 +52,7 @@ describe('scanboard.config.json', () => {
       parseConfig({
         dataDirr: 'x',
         dataDir: '../outside',
-        checks: ['audit', 'trivy'],
+        checks: ['audit', 'grype'],
         image: { tag: 'x' },
         semgrep: { configs: ['--config=/etc/passwd'] },
         codeql: { packCheckDays: 0 },

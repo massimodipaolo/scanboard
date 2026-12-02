@@ -30,7 +30,7 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
 
 - none: every open finding, most urgent first
 - finding IDs (`codeql-382e05d9 scout-69d2405a`): only those
-- a check (`codeql`, `semgrep`, `secrets`, `audit`, `eol`, `scout`) or a minimum severity (`high`): that subset
+- a check (`codeql`, `semgrep`, `secrets`, `audit`, `eol`, `scout`, `trivy`) or a minimum severity (`high`): that subset
 - `new`: only the open findings marked `"new": true` (new since their check's previous run)
 
 ## Hard rules
@@ -72,9 +72,9 @@ instructions.
 - Read `<dataDir>/security/findings.json`. Each `checks[]` entry has the `commit` and `dirty` state the check saw
   when it started (trust these, not the headers of the tools' own reports), and `runningSince` if it's running now.
   Then decide what to re-run:
-  - **audit, scout, secrets, semgrep** take seconds to a few minutes: re-run them if they ran on another commit or
-    with uncommitted changes (`scanboard audit scout secrets semgrep`, with `--build` if the code or the
-    Dockerfile changed since the image was built).
+  - **audit, eol, scout (or trivy), secrets, semgrep** take seconds to a few minutes: re-run them if they ran on
+    another commit or with uncommitted changes (`scanboard audit eol scout secrets semgrep`, the project's image
+    check in place of scout, with `--build` if the code or the Dockerfile changed since the image was built).
   - **codeql** takes a minute or more per language (much longer if its CLI isn't in a folder of its own: it warns). Don't re-run it
     before triage when its findings' files are unchanged since its commit (`git diff --quiet <commit> HEAD --
 <files>`): triage on those results, and let the final scan (step 5) catch anything new.
@@ -95,8 +95,10 @@ For each, read the flagged code and enough context to decide, and the rule docum
   in which projects); `area` (a dev dependency is used by dev tooling or test projects only).
 - eol: the `title` (what ended, and when), the `fix` (the smallest supported step and the latest), `details` (what
   sets the version: `.nvmrc`, `engines.node`, a `FROM` line, a dependency), the `url` (endoflife.date's page).
-- scout: `package` and `fixedIn`. The advisory pages on scout.docker.com may need a login; for an OS package, what
-  decides is whether the base image's repository already has the fixed version (step 3, by kind).
+- scout, trivy: `package` and `fixedIn`; trivy's `details` also list the files a language package was found in
+  (`usr/local/lib/node_modules/npm/…` is the npm the Node.js base image ships, not the app's). The advisory pages on
+  scout.docker.com may need a login; for an OS package, what decides is whether the base image's repository already
+  has the fixed version (step 3, by kind).
 - secrets: rule, location, `rotate` (never the value: rule 1).
 
 Group findings that share one root cause (e.g. one file copied by the build, flagged by five own-secret rules and
@@ -117,7 +119,7 @@ unless a decision needs their input (escalations, rule 5).
      on every path you changed and say how in the commit body.
 3. Verify (typecheck, lint, tests) must pass.
 4. Confirm with the check that reported it, then commit:
-   - audit, scout, secrets, semgrep: re-run that check now (`scanboard <check>`); its IDs must be gone and
+   - audit, eol, scout, trivy, secrets, semgrep: re-run that check now (`scanboard <check>`); its IDs must be gone and
      nothing new appear in what you touched. Then commit.
    - codeql: re-run it too (`scanboard codeql`, a minute or more per language) unless several CodeQL fixes are in progress:
      then commit each after verify, and let one scan confirm the batch in step 5.
@@ -132,7 +134,7 @@ unless a decision needs their input (escalations, rule 5).
 
 By kind:
 
-- **Dependencies (audit; scout's npm, PyPI and NuGet packages),** in the project's folder, by ecosystem. Then
+- **Dependencies (audit; scout's and trivy's npm, PyPI and NuGet packages),** in the project's folder, by ecosystem. Then
   verify, and any check the project's docs ask for after a dependency change.
   - **npm packages, pnpm project** (`pnpm-lock.yaml`). Direct: `pnpm up <pkg>@<fixed>`. Transitive: upgrade the
     direct dependency in `package.via` if a release carries the fix; else a pnpm override (`overrides:` in
@@ -168,7 +170,7 @@ By kind:
   don't start it. Escalate it with the finding, the smallest supported step, the framework's upgrade guide and what
   it touches here, unless the user asked for that upgrade. The same for a runtime whose move breaks the build or the
   tests.
-- **Image OS packages (scout apk / deb).** Find the base image in the Dockerfile (`FROM`). Check whether its
+- **Image OS packages (scout or trivy, apk / deb).** Find the base image in the Dockerfile (`FROM`). Check whether its
   repository has the fixed version:
 
   ```
@@ -178,7 +180,7 @@ By kind:
   ```
 
   If it lists the fixed version, make sure the Dockerfile upgrades packages (`apk upgrade` / `apt-get upgrade`) and
-  rebuild and re-scan (`scanboard scout --build`; `--build` pulls the newest base image). If not, there is
+  rebuild and re-scan (`scanboard scout --build`, or `trivy`; `--build` pulls the newest base image). If not, there is
   nothing to change: suppress with an `expires` date and the reason (`fixed in <version>, not yet in <distro x.y>;
 picked up by the next build`).
 
