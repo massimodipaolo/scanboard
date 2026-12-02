@@ -32,10 +32,10 @@
     "checks": {
       "description": "The checks `scanboard` runs when none is named.",
       "type": "array",
-      "items": { "enum": ["audit", "scout", "secrets", "semgrep", "codeql"] },
+      "items": { "enum": ["audit", "eol", "scout", "secrets", "semgrep", "codeql"] },
       "minItems": 1,
       "uniqueItems": true,
-      "default": ["audit", "scout", "secrets", "semgrep", "codeql"]
+      "default": ["audit", "eol", "scout", "secrets", "semgrep", "codeql"]
     },
     "image": {
       "description": "The Docker image Scout and the image secret scan read, and how `scanboard --build` builds it.",

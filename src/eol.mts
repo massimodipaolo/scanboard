@@ -1,0 +1,850 @@
+/**
+ * Runtimes, frameworks and base images past their end of life, against endoflife.date's catalogue
+ * (https://endoflife.date): a project on Node 18, PHP 7.4, Laravel 8 or .NET 6 gets no security fixes any more,
+ * whatever its dependencies' advisories say.
+ *
+ * What is read, per project (a "pin": what sets a version, where):
+ *
+ * - runtimes: `.nvmrc`, `.node-version`, `engines.node`; `.python-version`, `requires-python`, the Pipfile's
+ *   `python_version`, Poetry's `python`; `TargetFramework(s)`; composer.json's `require.php` and `config.platform.php`.
+ * - frameworks: the project's direct dependencies the catalogue knows (endoflife.date's own package identifiers, plus
+ *   PACKAGE_PRODUCTS for the metapackages it lacks: drupal/core-recommended, symfony/framework-bundle…), at the
+ *   version the lockfile has.
+ * - base images: every Dockerfile's `FROM` (node:18-alpine, php:7.4-fpm, mcr.microsoft.com/dotnet/aspnet:6.0), and
+ *   the Alpine, Debian or Ubuntu release a tag names (node:18-bullseye).
+ *
+ * A version that runs (.nvmrc, a lockfile, a FROM tag) is checked as it is. A range a manifest allows (`^7.4`,
+ * `16.x`, `>=3.8`) is a finding only when every release it allows is past its end of life: `>=18` allows supported
+ * ones, so it isn't.
+ *
+ * The catalogue is downloaded whole (nothing about the project leaves the machine) and cached for 7 days; offline, an
+ * older copy is used and said so. Everything but loadCatalogue is pure, tested in test/eol.test.ts.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { lockedPackages, type ComposerJson, type ComposerLock } from './composer.mjs';
+import { projectDir, type ProjectSpec } from './config.mjs';
+import { isTestProject } from './dotnet.mjs';
+import { isDevRequirements, normalizeName, parsePinned, parsePipfileLock } from './python.mjs';
+
+// ---------- the catalogue
+
+export interface EolRelease {
+  /** the release line: "18", "3.12", "8", "11.4", "3.5-sp1" */
+  name: string;
+  codename?: string;
+  isLts: boolean;
+  releaseDate?: string;
+  /** ISO date its support ends (security fixes included); none when not announced */
+  eolFrom?: string;
+  /** past its end of life when the catalogue was made (for releases with no date) */
+  isEol: boolean;
+  /** its latest version: "18.20.8" */
+  latest?: string;
+}
+export interface EolProduct {
+  /** endoflife.date's name: nodejs, laravel, dotnet */
+  name: string;
+  /** for people: Node.js, Laravel, Microsoft .NET */
+  label: string;
+  /** package identifiers: pkg:npm/next, pkg:composer/laravel/framework, pkg:docker/library/node */
+  purls: string[];
+  /** newest first */
+  releases: EolRelease[];
+}
+export interface EolCatalogue {
+  fetchedAt: number;
+  products: EolProduct[];
+}
+
+interface RawProduct {
+  name?: string;
+  label?: string;
+  identifiers?: { type?: string; id?: string }[];
+  releases?: {
+    name?: string;
+    codename?: string | null;
+    isLts?: boolean;
+    releaseDate?: string | null;
+    isEol?: boolean;
+    eolFrom?: string | null;
+    latest?: { name?: string } | null;
+  }[];
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The parts of endoflife.date's /api/v1/products/full answer scanboard uses, or why it isn't one. */
+export function trimCatalogue(raw: unknown, fetchedAt: number): EolCatalogue | string {
+  if (!isObject(raw) || !Array.isArray(raw.result)) return 'not endoflife.date\'s product list (no "result")';
+  const products = (raw.result as RawProduct[])
+    .filter((p) => typeof p.name === 'string' && Array.isArray(p.releases))
+    .map((p): EolProduct => ({
+      name: p.name!,
+      label: p.label || p.name!,
+      purls: (p.identifiers ?? []).filter((i) => i.type === 'purl' && typeof i.id === 'string').map((i) => decodeURIComponent(i.id!)),
+      releases: p
+        .releases!.filter((r) => typeof r.name === 'string')
+        .map((r) => ({
+          name: r.name!,
+          codename: r.codename || undefined,
+          isLts: !!r.isLts,
+          releaseDate: r.releaseDate || undefined,
+          eolFrom: typeof r.eolFrom === 'string' ? r.eolFrom : undefined,
+          isEol: !!r.isEol,
+          latest: r.latest?.name || undefined,
+        })),
+    }));
+  if (!products.length) return 'endoflife.date answered with no products';
+  return { fetchedAt, products };
+}
+
+export const CATALOGUE_URL = 'https://endoflife.date/api/v1/products/full';
+const MAX_AGE = 7 * 86_400_000;
+
+/**
+ * The catalogue: the cached copy when under 7 days old, else downloaded (about 3 MB, trimmed to what's used before
+ * it's cached). Unreachable: an older copy, with a note saying how old; none at all: why, as a string.
+ */
+export async function loadCatalogue(
+  cacheFile: string,
+  fetchImpl: typeof fetch = fetch,
+  now = Date.now(),
+): Promise<{ catalogue: EolCatalogue; note?: string } | string> {
+  let cached: EolCatalogue | undefined;
+  try {
+    cached = JSON.parse(readFileSync(cacheFile, 'utf8')) as EolCatalogue;
+    if (!Array.isArray(cached.products) || typeof cached.fetchedAt !== 'number') cached = undefined;
+  } catch {
+    // none yet
+  }
+  if (cached && now - cached.fetchedAt < MAX_AGE) return { catalogue: cached };
+  let problem: string;
+  try {
+    const res = await fetchImpl(CATALOGUE_URL, { signal: AbortSignal.timeout(60_000) });
+    if (!res.ok) problem = `endoflife.date answered ${res.status}`;
+    else {
+      const trimmed = trimCatalogue(await res.json(), now);
+      if (typeof trimmed !== 'string') {
+        writeFileSync(cacheFile, JSON.stringify(trimmed));
+        return { catalogue: trimmed };
+      }
+      problem = trimmed;
+    }
+  } catch (e) {
+    problem = `endoflife.date unreachable (${(e as Error).message})`;
+  }
+  if (cached) return { catalogue: cached, note: `${problem}: using the copy of ${new Date(cached.fetchedAt).toISOString().slice(0, 10)}` };
+  return problem;
+}
+
+// ---------- versions and ranges
+
+/** The leading numbers of a version: "v18.17.0" → [18, 17, 0], "3.5-sp1" → [3, 5]; none for "lts", "dev-main". */
+export function versionParts(v: string): number[] | undefined {
+  const m = /^v?(\d+(?:\.\d+)*)/i.exec(v.trim());
+  return m ? m[1].split('.').map(Number) : undefined;
+}
+
+/** Compared part by part, missing parts as 0. */
+function compareParts(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+const codenameMatches = (r: EolRelease, name: string) => {
+  const c = r.codename?.toLowerCase();
+  const n = name.toLowerCase();
+  return !!c && (c === n || c.split(/\s+/)[0] === n);
+};
+
+/**
+ * The release line a version belongs to: the longest release name its numbers start with ("18.17.0" → 18, "3.12.4" →
+ * 3.12, "8.0" → .NET's 8), or the release with that codename ("bullseye", "jammy").
+ */
+export function releaseFor(product: EolProduct, version: string): EolRelease | undefined {
+  const v = versionParts(version);
+  if (!v) return product.releases.find((r) => codenameMatches(r, version));
+  let best: { r: EolRelease; n: number } | undefined;
+  for (const r of product.releases) {
+    const p = versionParts(r.name);
+    if (!p || p.length > v.length || p.some((x, i) => x !== v[i])) continue;
+    if (!best || p.length > best.n) best = { r, n: p.length };
+  }
+  return best?.r;
+}
+
+/** How package managers read `~`, a bare partial version and `|`. */
+export type Dialect = 'npm' | 'composer' | 'pep440';
+type Op = '>=' | '>' | '<' | '<=' | '=' | '!=';
+type Comparator = { op: Op; v: number[] };
+
+const bump = (v: number[], i: number) => [...v.slice(0, i), v[i] + 1];
+
+/** One comparator as written ("^7.4", "~=3.8", "16.x", ">=18") as plain ones; undefined when not understood. */
+function expand(token: string, dialect: Dialect): Comparator[] | undefined {
+  const m = /^(>=|<=|>|<|===|==|=|!=|~=|\^|~)?\s*v?(.*)$/i.exec(token);
+  if (!m) return undefined;
+  const op = m[1] ?? '';
+  const raw = m[2].trim();
+  if (raw === '' || /^[x*]$/i.test(raw)) return [];
+  const segs = raw.split('.');
+  const wild = segs.findIndex((s) => /^[x*]$/i.test(s));
+  const nums = (wild >= 0 ? segs.slice(0, wild) : segs).map((s) => Number.parseInt(s, 10));
+  if (!nums.length || nums.some((n) => Number.isNaN(n))) return undefined;
+  // npm and Composer read "16" or "8.1" as every version in it; PEP 440's "==3.8" is 3.8.0 only
+  const range = wild >= 0 || (dialect !== 'pep440' && segs.length < 3);
+  const last = nums.length - 1;
+  switch (op) {
+    case '':
+    case '=':
+    case '==':
+    case '===':
+      return range
+        ? [
+            { op: '>=', v: nums },
+            { op: '<', v: bump(nums, last) },
+          ]
+        : [{ op: '=', v: nums }];
+    case '!=':
+      return wild >= 0 ? [] : [{ op: '!=', v: nums }];
+    case '^': {
+      const i = nums.findIndex((n) => n !== 0);
+      return [
+        { op: '>=', v: nums },
+        { op: '<', v: bump(nums, i < 0 ? last : i) },
+      ];
+    }
+    case '~': {
+      // npm: ~1.2 and ~1.2.3 stay in 1.2; Composer: ~1.2 is <2.0, ~1.2.3 is <1.3
+      const i = dialect === 'npm' ? (nums.length >= 2 ? 1 : 0) : nums.length >= 3 ? 1 : 0;
+      return [
+        { op: '>=', v: nums },
+        { op: '<', v: bump(nums, i) },
+      ];
+    }
+    case '~=':
+      return nums.length < 2
+        ? undefined
+        : [
+            { op: '>=', v: nums },
+            { op: '<', v: bump(nums, nums.length - 2) },
+          ];
+    case '<=':
+      return range ? [{ op: '<', v: bump(nums, last) }] : [{ op: '<=', v: nums }];
+    case '>':
+      return range ? [{ op: '>=', v: bump(nums, last) }] : [{ op: '>', v: nums }];
+    default:
+      return [{ op: op as Op, v: nums }];
+  }
+}
+
+/** A range as alternatives of comparators, all of which must hold; undefined when not understood. */
+export function parseRange(text: string, dialect: Dialect): Comparator[][] | undefined {
+  const alternatives = dialect === 'pep440' ? [text] : text.split(dialect === 'npm' ? /\s*\|\|\s*/ : /\s*\|\|?\s*/);
+  const out: Comparator[][] = [];
+  for (const alt of alternatives) {
+    const hyphen = /^\s*(\S+)\s+-\s+(\S+)\s*$/.exec(alt);
+    const tokens = hyphen
+      ? [`>=${hyphen[1]}`, `<=${hyphen[2]}`]
+      : alt
+          .replace(/(>=|<=|>|<|===|==|=|!=|~=|\^|~)\s+/g, '$1')
+          .split(/\s*,\s*|\s+/)
+          .filter(Boolean);
+    const comparators: Comparator[] = [];
+    for (const t of tokens) {
+      const c = expand(t, dialect);
+      if (!c) return undefined;
+      comparators.push(...c);
+    }
+    out.push(comparators);
+  }
+  return out;
+}
+
+export function satisfies(version: number[], range: Comparator[][]): boolean {
+  return range.some((alt) =>
+    alt.every(({ op, v }) => {
+      const d = compareParts(version, v);
+      return op === '>=' ? d >= 0 : op === '>' ? d > 0 : op === '<' ? d < 0 : op === '<=' ? d <= 0 : op === '=' ? d === 0 : d !== 0;
+    }),
+  );
+}
+
+// ---------- status
+
+export type EolStatus = 'ended' | 'ending' | 'supported';
+/** a release ending within this many days is reported, at low severity */
+export const SOON_DAYS = 90;
+
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Past its end of life, ending within SOON_DAYS, or supported, on `today` (ISO date). */
+export function statusOf(r: EolRelease, today: string): EolStatus {
+  if (r.eolFrom) return r.eolFrom <= today ? 'ended' : r.eolFrom <= addDays(today, SOON_DAYS) ? 'ending' : 'supported';
+  return r.isEol ? 'ended' : 'supported';
+}
+
+/**
+ * Where to go from `current`: the releases after it that stay supported past SOON_DAYS (only the LTS ones when the
+ * product has any); `step` the oldest of them (the smallest move), `latest` the newest.
+ */
+export function targetsFor(
+  product: EolProduct,
+  current: EolRelease | undefined,
+  today: string,
+): { step?: EolRelease; latest?: EolRelease } {
+  const cur = current && versionParts(current.name);
+  const ok = product.releases.filter((r) => {
+    if (statusOf(r, today) !== 'supported') return false;
+    const p = versionParts(r.name);
+    return !cur || !p || compareParts(p, cur) > 0;
+  });
+  const lts = ok.filter((r) => r.isLts);
+  const pool = lts.length ? lts : ok;
+  return { step: pool.at(-1), latest: pool[0] };
+}
+
+// ---------- pins: what sets a version, where
+
+export interface Pin {
+  /** endoflife.date's product */
+  product: string;
+  /** the version that runs (or its line, or a codename: "bullseye") */
+  version?: string;
+  /** or the range a manifest allows */
+  range?: { text: string; dialect: Dialect };
+  /** repository-relative, forward slashes */
+  file: string;
+  line?: number;
+  /** what sets it, in words: ".nvmrc", "engines.node", "FROM node:18-alpine", "laravel/framework" */
+  what: string;
+  kind: 'runtime' | 'framework' | 'image';
+  /** a dev dependency, a test project, a build stage: less urgent */
+  secondary: boolean;
+  package?: { name: string; version: string; ecosystem: string };
+  /** "node web", "php ." */
+  project?: string;
+}
+
+/** Packages the catalogue has no identifier for, though they are the product: metapackages, the core of a CMS. */
+export const PACKAGE_PRODUCTS: Record<string, string> = {
+  'npm:electron': 'electron',
+  'composer:symfony/framework-bundle': 'symfony',
+  'composer:symfony/http-kernel': 'symfony',
+  'composer:symfony/symfony': 'symfony',
+  'composer:drupal/core-recommended': 'drupal',
+  'composer:typo3/cms-core': 'typo3',
+  'composer:magento/product-community-edition': 'magento',
+  'composer:magento/framework': 'magento',
+  'composer:shopware/core': 'shopware',
+  'composer:shopware/platform': 'shopware',
+  'composer:craftcms/cms': 'craft-cms',
+  'composer:roots/wordpress': 'wordpress',
+  'composer:roots/wordpress-no-content': 'wordpress',
+  'composer:johnpbloch/wordpress-core': 'wordpress',
+  'nuget:umbraco.cms': 'umbraco',
+  'nuget:umbraco.cms.core': 'umbraco',
+  'nuget:umbracocms': 'umbraco',
+};
+
+/** Images the catalogue has no identifier for. */
+export const IMAGE_PRODUCTS: Record<string, string> = {
+  php: 'php',
+  nginx: 'nginx',
+  httpd: 'apache-http-server',
+  alpine: 'alpine-linux',
+  debian: 'debian',
+  ubuntu: 'ubuntu',
+  'eclipse-temurin': 'eclipse-temurin',
+  'mcr.microsoft.com/dotnet/aspnet': 'dotnet',
+  'mcr.microsoft.com/dotnet/runtime': 'dotnet',
+  'mcr.microsoft.com/dotnet/runtime-deps': 'dotnet',
+  'mcr.microsoft.com/dotnet/sdk': 'dotnet',
+};
+
+/** Node.js LTS codenames, for `.nvmrc` files saying lts/hydrogen (the catalogue has none for Node). */
+const NODE_LTS: Record<string, string> = {
+  argon: '4',
+  boron: '6',
+  carbon: '8',
+  dubnium: '10',
+  erbium: '12',
+  fermium: '14',
+  gallium: '16',
+  hydrogen: '18',
+  iron: '20',
+  jod: '22',
+  krypton: '24',
+};
+
+type Ecosystem = 'npm' | 'composer' | 'pypi' | 'nuget';
+const keyOf = (eco: Ecosystem, name: string) =>
+  `${eco}:${eco === 'npm' ? name : eco === 'pypi' ? normalizeName(name) : name.toLowerCase()}`;
+
+/** Package (ecosystem:name) → product: the catalogue's identifiers, then PACKAGE_PRODUCTS for products it has. */
+export function packageProducts(catalogue: EolCatalogue): Map<string, string> {
+  const names = new Set(catalogue.products.map((p) => p.name));
+  const map = new Map<string, string>();
+  for (const p of catalogue.products)
+    for (const purl of p.purls) {
+      const m = /^pkg:(npm|composer|pypi|nuget)\/(.+?)(@|\?|$)/.exec(purl);
+      if (m && !map.has(keyOf(m[1] as Ecosystem, m[2]))) map.set(keyOf(m[1] as Ecosystem, m[2]), p.name);
+    }
+  for (const [k, product] of Object.entries(PACKAGE_PRODUCTS)) if (names.has(product) && !map.has(k)) map.set(k, product);
+  return map;
+}
+
+/** Image repository → product: IMAGE_PRODUCTS, then the catalogue's docker identifiers. */
+function imageProduct(catalogue: EolCatalogue, repo: string): string | undefined {
+  const r = repo.replace(/^(docker\.io|index\.docker\.io)\//, '').replace(/^library\//, '');
+  if (IMAGE_PRODUCTS[r] && catalogue.products.some((p) => p.name === IMAGE_PRODUCTS[r])) return IMAGE_PRODUCTS[r];
+  const purl = r.includes('/') ? `pkg:docker/${r}` : `pkg:docker/library/${r}`;
+  return catalogue.products.find((p) => p.purls.includes(purl))?.name;
+}
+
+const lineAt = (text: string, index: number) => (index < 0 ? undefined : text.slice(0, index).split('\n').length);
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+/** The line of a JSON key inside an object ("engines" → "node"), or of its first occurrence. */
+function jsonKeyLine(text: string, key: string, inside?: string): number | undefined {
+  const k = `"${escapeRegex(key)}"\\s*:`;
+  const m = (inside ? new RegExp(`"${escapeRegex(inside)}"\\s*:\\s*\\{[^}]*?${k}`) : new RegExp(k)).exec(text);
+  return m ? lineAt(text, m.index + m[0].length) : undefined;
+}
+function parseJson<T>(text: string | undefined): T | undefined {
+  if (text === undefined) return undefined;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+/** pnpm-lock.yaml: the version of each direct dependency of the project at its root (importer "."; v5's top level). */
+export function pnpmDirectVersions(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const lines = text.split(/\r?\n/);
+  const importers = lines.findIndex((l) => /^importers:\s*$/.test(l));
+  if (importers >= 0) {
+    const start = lines.findIndex((l, i) => i > importers && /^ {2}(['"]?)\.\1:\s*$/.test(l));
+    if (start < 0) return out;
+    let name: string | undefined;
+    for (let i = start + 1; i < lines.length; i++) {
+      const l = lines[i];
+      if (/^\S/.test(l) || /^ {2}\S/.test(l)) break;
+      const dep = /^ {6}(['"]?)(.+?)\1:\s*$/.exec(l);
+      if (dep) name = dep[2];
+      const version = /^ {8}version:\s*['"]?([^'"(\s]+)/.exec(l);
+      if (version && name) out.set(name, version[1]);
+    }
+    return out;
+  }
+  let inDeps = false;
+  for (const l of lines) {
+    if (/^\S/.test(l)) inDeps = /^(dependencies|devDependencies|optionalDependencies):\s*$/.test(l);
+    const dep = inDeps && /^ {2}(['"]?)(.+?)\1:\s*['"]?([^'"_(\s]+)/.exec(l);
+    if (dep) out.set(dep[2], dep[3]);
+  }
+  return out;
+}
+
+/** uv.lock: each package's version (normalized name). */
+export function uvLockVersions(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const block of text.split(/^\[\[package\]\]\s*$/m).slice(1)) {
+    const name = /^name\s*=\s*"([^"]+)"/m.exec(block)?.[1];
+    const version = /^version\s*=\s*"([^"]+)"/m.exec(block)?.[1];
+    if (name && version) out.set(normalizeName(name), version);
+  }
+  return out;
+}
+
+/** What a pyproject.toml or Pipfile says, read line by line: direct dependencies, the Python it requires. */
+export function pythonManifest(text: string): {
+  prod: string[];
+  dev: string[];
+  python?: { text: string; line: number; dialect: Dialect; exact: boolean; what: string };
+} {
+  const prod: string[] = [];
+  const dev: string[] = [];
+  let python: ReturnType<typeof pythonManifest>['python'];
+  let table = '';
+  let array: string[] | undefined;
+  const nameOf = (spec: string) => /^\s*([A-Za-z0-9][A-Za-z0-9._-]*)/.exec(spec)?.[1];
+  const strings = (s: string) => [...s.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]);
+  const lines = text.split(/\r?\n/);
+  lines.forEach((raw, i) => {
+    const line = raw.replace(/\s+#.*$/, '').trim();
+    if (array) {
+      for (const s of strings(line)) if (nameOf(s)) array.push(nameOf(s)!);
+      if (line.includes(']')) array = undefined;
+      return;
+    }
+    const header = /^\[([^[\]]+)\]$/.exec(line);
+    if (header) {
+      table = header[1].trim();
+      return;
+    }
+    const kv = /^("?)([A-Za-z0-9._-]+)\1\s*=\s*(.*)$/.exec(line);
+    if (!kv) return;
+    const [, , key, value] = kv;
+    const openArray = (into: string[]) => {
+      for (const s of strings(value)) if (nameOf(s)) into.push(nameOf(s)!);
+      if (value.startsWith('[') && !value.includes(']')) array = into;
+    };
+    const quoted = strings(value)[0];
+    if (table === 'project' && key === 'dependencies') openArray(prod);
+    else if (table === 'project' && key === 'requires-python' && quoted)
+      python = { text: quoted, line: i + 1, dialect: 'pep440', exact: false, what: 'requires-python' };
+    else if (table === 'project.optional-dependencies') openArray(prod);
+    else if (table === 'dependency-groups' || (table === 'tool.uv' && key === 'dev-dependencies')) openArray(dev);
+    else if (table === 'tool.poetry.dependencies' || table === 'packages') {
+      if (key === 'python' && quoted) python = { text: quoted, line: i + 1, dialect: 'npm', exact: false, what: 'poetry python' };
+      else prod.push(key);
+    } else if (
+      /^tool\.poetry\.(group\.[^.]+\.)?dev-dependencies$|^tool\.poetry\.group\.[^.]+\.dependencies$/.test(table) ||
+      table === 'dev-packages'
+    )
+      dev.push(key);
+    else if (table === 'requires' && (key === 'python_version' || key === 'python_full_version') && quoted)
+      python = { text: quoted, line: i + 1, dialect: 'pep440', exact: true, what: `Pipfile ${key}` };
+  });
+  return { prod, dev, python };
+}
+
+/** The first meaningful line of .nvmrc / .node-version / .python-version, as a version (lts/hydrogen → 18). */
+function versionFile(text: string, node: boolean): string | undefined {
+  const first = text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/#.*$/, '').trim())
+    .find(Boolean);
+  if (!first) return undefined;
+  const lts = /^lts\/(.+)$/i.exec(first);
+  if (node && lts) return NODE_LTS[lts[1].toLowerCase()];
+  return versionParts(first) ? first.replace(/^v/i, '') : undefined;
+}
+
+/** A target framework moniker's runtime: net8.0 → .NET 8.0, netcoreapp3.1 → .NET 3.1, net48 → .NET Framework 4.8. */
+export function frameworkRuntime(tfm: string): { product: string; version: string } | undefined {
+  const t = tfm.trim().toLowerCase();
+  const core = /^net(?:coreapp)?(\d+)\.(\d+)/.exec(t);
+  if (core) return { product: 'dotnet', version: `${core[1]}.${core[2]}` };
+  const fx = /^net(\d)(\d)(\d)?$/.exec(t);
+  if (fx) return { product: 'dotnetfx', version: [fx[1], fx[2], fx[3]].filter(Boolean).join('.') };
+  return undefined;
+}
+
+/** Every `FROM` of a Dockerfile: the image's product and version, and the OS release its tag names. */
+export function dockerPins(text: string, file: string, catalogue: EolCatalogue): Pin[] {
+  const args = new Map<string, string>();
+  const stages = new Set<string>();
+  const froms: { image: string; line: number; stage?: string }[] = [];
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.trim();
+    const arg = /^ARG\s+([A-Za-z_]\w*)=("?)([^"\s]*)\2/i.exec(line);
+    if (arg && !args.has(arg[1])) args.set(arg[1], arg[3]);
+    const from = /^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i.exec(line);
+    if (from) {
+      const image = from[1].replace(/\$\{?([A-Za-z_]\w*)(?::-([^}]*))?\}?/g, (_, n: string, d?: string) => args.get(n) ?? d ?? '');
+      froms.push({ image, line: i + 1, stage: from[2]?.toLowerCase() });
+    }
+  });
+  const pins: Pin[] = [];
+  froms.forEach(({ image, line, stage }, index) => {
+    const secondary = index < froms.length - 1; // a build stage: not what ships
+    const ref = image.replace(/@sha256:[0-9a-f]+$/i, '');
+    const slash = ref.lastIndexOf('/');
+    const colon = ref.lastIndexOf(':');
+    const repo = (colon > slash ? ref.slice(0, colon) : ref).toLowerCase();
+    const tag = colon > slash ? ref.slice(colon + 1) : '';
+    if (repo === 'scratch' || stages.has(repo) || !tag) {
+      if (stage) stages.add(stage);
+      return;
+    }
+    if (stage) stages.add(stage);
+    const base = { file, line, what: `FROM ${image}`, kind: 'image' as const, secondary };
+    const [first, ...rest] = tag.split('-');
+    const product = imageProduct(catalogue, repo);
+    const known = product && catalogue.products.find((p) => p.name === product);
+    if (known && (versionParts(first) || known.releases.some((r) => codenameMatches(r, first))))
+      pins.push({ ...base, product: known.name, version: first });
+    // the OS under it: node:18-alpine3.17, python:3.8-slim-bullseye, php:7.4-fpm-buster
+    for (const part of rest) {
+      const alpine = /^alpine(\d+\.\d+)$/.exec(part);
+      if (alpine) pins.push({ ...base, product: 'alpine-linux', version: alpine[1] });
+      for (const os of ['debian', 'ubuntu'])
+        if (catalogue.products.find((p) => p.name === os)?.releases.some((r) => codenameMatches(r, part)))
+          pins.push({ ...base, product: os, version: part });
+    }
+  });
+  return pins;
+}
+
+const DOCKERFILE = /(^|\/)((Docker|Container)file(\.[^/]+)?|[^/]+\.(dockerfile|Dockerfile))$/;
+const DOTNET_PROJECT = /\.(cs|fs|vb)proj$/;
+
+/**
+ * Every pin in the repository: each project's runtime and frameworks, every Dockerfile's base images. `files`: what
+ * git sees (repository-relative); `read`: a file's text, undefined when it can't be read.
+ */
+export function collectPins(
+  projects: ProjectSpec[],
+  files: string[],
+  read: (file: string) => string | undefined,
+  catalogue: EolCatalogue,
+): Pin[] {
+  const products = packageProducts(catalogue);
+  const known = new Set(catalogue.products.map((p) => p.name));
+  const pins: Pin[] = [];
+  const add = (p: Pin) => {
+    if (known.has(p.product)) pins.push(p);
+  };
+  const inDir = (dir: string, name: string) => (dir === '.' ? name : `${dir}/${name}`);
+  const framework = (
+    eco: Ecosystem,
+    name: string,
+    version: string | undefined,
+    dev: boolean,
+    manifest: string,
+    text: string,
+    project: string,
+  ) => {
+    const product = products.get(keyOf(eco, name));
+    if (!product || !version || !versionParts(version)) return;
+    add({
+      product,
+      version,
+      file: manifest,
+      line: jsonKeyLine(text, name) ?? lineAt(text, text.search(new RegExp(`(^|[\\s"'])${escapeRegex(name)}\\b`, 'mi'))),
+      what: name,
+      kind: 'framework',
+      secondary: dev,
+      package: { name, version: version.replace(/^v/i, ''), ecosystem: eco === 'composer' ? 'packagist' : eco },
+      project,
+    });
+  };
+
+  for (const p of projects) {
+    const dir = projectDir(p);
+    const label = `${p.type} ${p.path}`;
+    if (p.type === 'node') {
+      for (const f of ['.nvmrc', '.node-version']) {
+        const text = read(inDir(dir, f));
+        const version = text !== undefined ? versionFile(text, true) : undefined;
+        if (version)
+          add({ product: 'nodejs', version, file: inDir(dir, f), line: 1, what: f, kind: 'runtime', secondary: false, project: label });
+      }
+      const manifestFile = inDir(dir, 'package.json');
+      const text = read(manifestFile);
+      const pkg = parseJson<{
+        engines?: { node?: string };
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      }>(text);
+      if (!pkg || text === undefined) continue;
+      if (typeof pkg.engines?.node === 'string')
+        add({
+          product: 'nodejs',
+          range: { text: pkg.engines.node, dialect: 'npm' },
+          file: manifestFile,
+          line: jsonKeyLine(text, 'node', 'engines'),
+          what: 'engines.node',
+          kind: 'runtime',
+          secondary: false,
+          project: label,
+        });
+      const npmLock = parseJson<{ packages?: Record<string, { version?: string }>; dependencies?: Record<string, { version?: string }> }>(
+        read(inDir(dir, 'package-lock.json')) ?? read(inDir(dir, 'npm-shrinkwrap.json')),
+      );
+      const pnpm = read(inDir(dir, 'pnpm-lock.yaml'));
+      const pnpmVersions = pnpm !== undefined ? pnpmDirectVersions(pnpm) : undefined;
+      const versionOf = (name: string) =>
+        npmLock?.packages?.[`node_modules/${name}`]?.version ?? npmLock?.dependencies?.[name]?.version ?? pnpmVersions?.get(name);
+      for (const [deps, dev] of [
+        [pkg.dependencies, false],
+        [pkg.devDependencies, true],
+      ] as const)
+        for (const name of Object.keys(deps ?? {})) framework('npm', name, versionOf(name), dev, manifestFile, text, label);
+    } else if (p.type === 'php') {
+      const manifestFile = inDir(dir, 'composer.json');
+      const text = read(manifestFile);
+      const manifest = parseJson<ComposerJson & { config?: { platform?: { php?: string } } }>(text);
+      if (!manifest || text === undefined) continue;
+      if (typeof manifest.require?.php === 'string')
+        add({
+          product: 'php',
+          range: { text: manifest.require.php, dialect: 'composer' },
+          file: manifestFile,
+          line: jsonKeyLine(text, 'php', 'require'),
+          what: 'require.php',
+          kind: 'runtime',
+          secondary: false,
+          project: label,
+        });
+      if (typeof manifest.config?.platform?.php === 'string')
+        add({
+          product: 'php',
+          version: manifest.config.platform.php,
+          file: manifestFile,
+          line: jsonKeyLine(text, 'php', 'platform'),
+          what: 'config.platform.php',
+          kind: 'runtime',
+          secondary: false,
+          project: label,
+        });
+      const lock = parseJson<ComposerLock>(read(inDir(dir, 'composer.lock')));
+      for (const [name, locked] of lockedPackages(lock, manifest))
+        if (locked.direct) framework('composer', name, locked.version, locked.dev, manifestFile, text, label);
+    } else if (p.type === 'python') {
+      const pv = read(inDir(dir, '.python-version'));
+      const version = pv !== undefined ? versionFile(pv, false) : undefined;
+      if (version)
+        add({
+          product: 'python',
+          version,
+          file: inDir(dir, '.python-version'),
+          line: 1,
+          what: '.python-version',
+          kind: 'runtime',
+          secondary: false,
+          project: label,
+        });
+      // versions: uv.lock, Pipfile.lock, pinned requirements
+      const versions = new Map<string, string>();
+      const uvLock = read(inDir(dir, 'uv.lock'));
+      if (uvLock !== undefined) for (const [n, v] of uvLockVersions(uvLock)) versions.set(n, v);
+      const pipfileLock = read(inDir(dir, 'Pipfile.lock'));
+      if (pipfileLock !== undefined)
+        try {
+          const { prod, dev } = parsePipfileLock(pipfileLock);
+          for (const x of [...prod, ...dev]) if (!versions.has(normalizeName(x.name))) versions.set(normalizeName(x.name), x.version);
+        } catch {
+          // not JSON: no versions from it
+        }
+      for (const manifestName of ['pyproject.toml', 'Pipfile']) {
+        const manifestFile = inDir(dir, manifestName);
+        const text = read(manifestFile);
+        if (text === undefined) continue;
+        const m = pythonManifest(text);
+        if (m.python)
+          add({
+            product: 'python',
+            ...(m.python.exact ? { version: m.python.text } : { range: { text: m.python.text, dialect: m.python.dialect } }),
+            file: manifestFile,
+            line: m.python.line,
+            what: m.python.what,
+            kind: 'runtime',
+            secondary: false,
+            project: label,
+          });
+        for (const [names, dev] of [
+          [m.prod, false],
+          [m.dev, true],
+        ] as const)
+          for (const name of names) framework('pypi', name, versions.get(normalizeName(name)), dev, manifestFile, text, label);
+      }
+      const reqFiles = files.filter((f) => {
+        const rel = dir === '.' ? f : f.startsWith(`${dir}/`) ? f.slice(dir.length + 1) : undefined;
+        return rel !== undefined && (/^requirements[\w.-]*\.txt$/i.test(rel) || /^requirements\/[^/]+\.txt$/i.test(rel));
+      });
+      for (const f of reqFiles) {
+        const text = read(f);
+        if (text !== undefined)
+          for (const pin of parsePinned(text)) framework('pypi', pin.name, pin.version, isDevRequirements(f), f, text, label);
+      }
+    } else {
+      // dotnet: its project files (a solution: those under its folder), Directory.*.props there
+      const projectFiles = DOTNET_PROJECT.test(p.path)
+        ? [p.path]
+        : files.filter((f) => DOTNET_PROJECT.test(f) && (dir === '.' || f.startsWith(`${dir}/`)));
+      const props = files.filter((f) => /(^|\/)Directory\.(Build|Packages)\.props$/i.test(f) && (dir === '.' || f.startsWith(`${dir}/`)));
+      const central = new Map<string, string>();
+      for (const f of props) {
+        const text = read(f) ?? '';
+        for (const m of text.matchAll(/<PackageVersion\b([^>]*)>/gi)) {
+          const name = /\bInclude="([^"]+)"/i.exec(m[1])?.[1];
+          const version = /\bVersion="([^"]+)"/i.exec(m[1])?.[1];
+          if (name && version) central.set(name.toLowerCase(), version);
+        }
+      }
+      for (const f of [...projectFiles, ...props.filter((x) => /Build\.props$/i.test(x))]) {
+        const text = read(f);
+        if (text === undefined) continue;
+        const test = isTestProject(text);
+        for (const m of text.matchAll(/<TargetFrameworks?>([^<]+)<\/TargetFrameworks?>/gi))
+          for (const tfm of m[1].split(';')) {
+            const rt = frameworkRuntime(tfm);
+            if (rt)
+              add({
+                product: rt.product,
+                version: rt.version,
+                file: f,
+                line: lineAt(text, m.index),
+                what: `TargetFramework ${tfm.trim()}`,
+                kind: 'runtime',
+                secondary: test,
+                project: label,
+              });
+          }
+        for (const m of text.matchAll(/<PackageReference\b([^>]*?)(\/>|>([\s\S]*?)<\/PackageReference>)/gi)) {
+          const name = /\bInclude="([^"]+)"/i.exec(m[1])?.[1];
+          if (!name) continue;
+          const version =
+            /\b(?:Version|VersionOverride)="([^"]+)"/i.exec(m[1])?.[1] ??
+            /<Version>([^<]+)<\/Version>/i.exec(m[3] ?? '')?.[1] ??
+            central.get(name.toLowerCase());
+          const plain = version && /\d+(\.\d+)*/.exec(version)?.[0];
+          framework('nuget', name, plain, test, f, text, label);
+        }
+      }
+    }
+  }
+
+  for (const f of files.filter((x) => DOCKERFILE.test(x))) {
+    const text = read(f);
+    if (text !== undefined) for (const pin of dockerPins(text, f, catalogue)) add(pin);
+  }
+  return pins;
+}
+
+// ---------- the pins checked
+
+export interface EolHit {
+  pin: Pin;
+  product: EolProduct;
+  /** the release the pin runs, or for a range the newest it allows */
+  release: EolRelease;
+  status: Exclude<EolStatus, 'supported'>;
+  step?: EolRelease;
+  latest?: EolRelease;
+}
+
+/** The pins past their end of life or ending within SOON_DAYS. Versions and ranges the catalogue can't place are skipped. */
+export function evaluatePins(pins: Pin[], catalogue: EolCatalogue, today: string): EolHit[] {
+  const byName = new Map(catalogue.products.map((p) => [p.name, p]));
+  const hits: EolHit[] = [];
+  for (const pin of pins) {
+    const product = byName.get(pin.product);
+    if (!product) continue;
+    let release: EolRelease | undefined;
+    if (pin.version !== undefined) release = releaseFor(product, pin.version);
+    else if (pin.range) {
+      const range = parseRange(pin.range.text, pin.range.dialect);
+      if (!range) continue;
+      const allowed = product.releases.filter((r) => {
+        const v = versionParts(r.latest ?? r.name);
+        return v && satisfies(v, range);
+      });
+      // a supported release allowed: the range isn't the problem
+      if (!allowed.length || allowed.some((r) => statusOf(r, today) === 'supported')) continue;
+      release = allowed.find((r) => statusOf(r, today) === 'ending') ?? allowed[0];
+    }
+    if (!release) continue;
+    const status = statusOf(release, today);
+    if (status === 'supported') continue;
+    hits.push({ pin, product, release, status, ...targetsFor(product, release, today) });
+  }
+  return hits;
+}

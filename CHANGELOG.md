@@ -4,6 +4,14 @@
 
 ### Added
 
+- **`eol`: runtimes, frameworks and base images past their end of life,** a new check, against endoflife.date's
+  catalogue. Runtimes (`.nvmrc`, `engines.node`, `.python-version`, `requires-python`, `TargetFramework`,
+  `require.php`…), the frameworks among each project's direct dependencies at their locked version (Next.js, Angular,
+  Laravel, Symfony, Drupal, Django, Umbraco and the rest the catalogue knows), and each Dockerfile's `FROM`, with the
+  OS release its tag names. Past the end `high`, within 90 days `low`, one step lower for dev, test and build-stage
+  ones; a range only when everything it allows has ended. The catalogue is downloaded whole and cached 7 days:
+  nothing about the project is sent. In the default checks; a config that lists `checks` keeps its list (`doctor`
+  notes that `eol` isn't in it).
 - **PHP projects (Composer).** A new project type, `php`: a folder with `composer.json`. `audit` runs
   `composer audit --locked` (from `composer.lock`, no `vendor/` needed, Composer's plugins off); the lockfile tells
   dev packages from the others and gives the locked versions, and the fix names the version from the advisory's

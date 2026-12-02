@@ -125,6 +125,24 @@ if (project?.projects.some((p) => p.type === 'dotnet') && (uses('audit') || uses
   else add('ok', 'dotnet', `SDK ${sdk.out}`);
 }
 
+// eol: endoflife.date's catalogue, which the check downloads whole and caches; a config listing "checks" from before it
+if (project && uses('eol')) {
+  let fetchedAt: number | undefined;
+  try {
+    fetchedAt = (JSON.parse(readFileSync(join(project.dirs.security, 'eol-catalogue.json'), 'utf8')) as { fetchedAt?: number }).fetchedAt;
+  } catch {
+    // not downloaded yet
+  }
+  add(
+    'ok',
+    'eol',
+    fetchedAt
+      ? `endoflife.date catalogue of ${new Date(fetchedAt).toISOString().slice(0, 10)} (downloaded again after 7 days)`
+      : 'endoflife.date catalogue: downloaded at the first run (about 3 MB; nothing about the project is sent)',
+  );
+} else if (project)
+  add('note', 'eol', `not in "checks" in ${CONFIG_FILE}: add "eol" to check runtimes, frameworks and base images for their end of life`);
+
 // Composer audits the php projects, from composer.lock (it runs on PHP, which it needs too)
 const phpProjects = (project?.projects ?? []).filter((p) => p.type === 'php');
 if (phpProjects.length && uses('audit')) {

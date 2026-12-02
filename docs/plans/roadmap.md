@@ -134,6 +134,21 @@ agency.
 
 ### 4. Runtimes past end of life
 
+**Status:** done in 0.6.0 (2026-12-02), as its own check (`eol`), and with frameworks: the project's direct
+dependencies the catalogue knows, at their locked version. Changes from the plan below:
+
+- The whole catalogue is downloaded (`/api/v1/products/full`, about 3 MB, trimmed and cached 7 days) instead of one
+  request per product: nothing about the project leaves the machine.
+- Packages are mapped to products by endoflife.date's own package identifiers (purls), plus a short table for the
+  metapackages it lacks (drupal/core-recommended, symfony/framework-bundle, typo3/cms-core, roots/wordpress,
+  Umbraco.Cms); images by its docker identifiers plus a table (php, nginx, alpine, debian, ubuntu, Microsoft's .NET
+  images).
+- A range (`engines.node`, `require.php`, `requires-python`) is a finding only when every release it allows has
+  ended; a version that runs (`.nvmrc`, a lockfile, a FROM tag) is checked as it is. Dev dependencies, test projects
+  and build stages are one severity lower.
+- Not done: WordPress core outside Composer (`wp-includes/version.php`), `global.json`'s SDK, images in compose
+  files.
+
 **Why.** A project on Node 18, .NET 6 or Python 3.8 no longer gets security fixes, whatever its dependencies say. Clients
 understand that better than a list of CVEs. Deterministic and cheap.
 

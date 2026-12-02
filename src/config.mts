@@ -15,7 +15,7 @@ import { isTestProject } from './dotnet.mjs';
 export const CONFIG_FILE = 'scanboard.config.json';
 export const SUPPRESSIONS_FILE = 'scanboard.suppressions.json';
 
-export const ALL_CHECKS = ['audit', 'scout', 'secrets', 'semgrep', 'codeql'] as const;
+export const ALL_CHECKS = ['audit', 'eol', 'scout', 'secrets', 'semgrep', 'codeql'] as const;
 
 export const PROJECT_TYPES = ['node', 'python', 'dotnet', 'php'] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];

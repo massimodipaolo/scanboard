@@ -7,17 +7,18 @@
 [![verify](https://github.com/websolutespa/scanboard/actions/workflows/verify.yml/badge.svg)](https://github.com/websolutespa/scanboard/actions/workflows/verify.yml)
 
 On-demand security checks for **Node (pnpm or npm), Python, .NET and PHP (Composer)** projects, and repositories that mix them, with or
-without Docker: five scanners in parallel, **one board** of every open finding, most urgent first, each with its
+without Docker: six checks in parallel, **one board** of every open finding, most urgent first, each with its
 fix. A Claude Code skill (`scanboard-fix`) then turns the findings into tested fixes, justified suppressions or
 escalations.
 
-| Check     | Tool                                                                                    | Looks at                                                                   | Finds                                                                             |
-| --------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `audit`   | `pnpm audit` or `npm audit` · uv + pip-audit · `dotnet list package` · `composer audit` | each project's lockfile or packages                                        | published advisories for the dependencies, production and dev told apart          |
-| `scout`   | Docker Scout                                                                            | the built image                                                            | CVEs in OS packages and every npm, PyPI or NuGet package the image ships          |
-| `secrets` | gitleaks                                                                                | git history, working tree, image                                           | secrets outside `.env*`: committed, in build output or logs, baked into the image |
-| `semgrep` | Semgrep (in Docker)                                                                     | the sources, Dockerfiles                                                   | insecure patterns and configuration, from the registry rulesets                   |
-| `codeql`  | CodeQL                                                                                  | the sources: JavaScript/TypeScript, Python, C# (no PHP: Semgrep covers it) | vulnerable data flows: injection, unsafe file or network use, …                   |
+| Check     | Tool                                                                                    | Looks at                                                                   | Finds                                                                                                                          |
+| --------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `audit`   | `pnpm audit` or `npm audit` · uv + pip-audit · `dotnet list package` · `composer audit` | each project's lockfile or packages                                        | published advisories for the dependencies, production and dev told apart                                                       |
+| `eol`     | endoflife.date                                                                          | runtimes, frameworks, base images                                          | Node, Python, PHP, .NET; Laravel, Drupal, Next.js, Django, Umbraco…; base images past (or within 90 days of) their end of life |
+| `scout`   | Docker Scout                                                                            | the built image                                                            | CVEs in OS packages and every npm, PyPI or NuGet package the image ships                                                       |
+| `secrets` | gitleaks                                                                                | git history, working tree, image                                           | secrets outside `.env*`: committed, in build output or logs, baked into the image                                              |
+| `semgrep` | Semgrep (in Docker)                                                                     | the sources, Dockerfiles                                                   | insecure patterns and configuration, from the registry rulesets                                                                |
+| `codeql`  | CodeQL                                                                                  | the sources: JavaScript/TypeScript, Python, C# (no PHP: Semgrep covers it) | vulnerable data flows: injection, unsafe file or network use, …                                                                |
 
 It's a developer tool, run when you choose (before a push, after a dependency update), not a CI gate. A full run
 takes as long as the slowest check: Semgrep or CodeQL, a few minutes.
@@ -83,7 +84,7 @@ The repository root is the nearest folder with `scanboard.config.json`, else the
 ## Commands
 
 ```bash
-scanboard                     # the configured checks (default all five), in parallel; then the report
+scanboard                     # the configured checks (default all six), in parallel; then the report
 scanboard audit scout         # some checks; the others keep their last result in the report
 scanboard --build             # rebuild the image first (scout and the image secret scan read it)
 scanboard --report-only       # no scan: rewrite the report (after editing scanboard.suppressions.json)
@@ -188,7 +189,7 @@ completion). The defaults marked † follow the projects: below, those of a node
 | ---------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `dataDir`              | `.scanboard`                                                               | git-ignored folder for all output (`security/`, `codeql/`, `gitleaks/`, `semgrep/`)                          |
 | `projects`             | detected                                                                   | the projects in the repository: `{ "type": "node" \| "python" \| "dotnet" \| "php", "path" }` (see Projects) |
-| `checks`               | all five                                                                   | what `scanboard` runs when no check is named                                                                 |
+| `checks`               | all six                                                                    | what `scanboard` runs when no check is named                                                                 |
 | `image.name`           | `<folder>:local`                                                           | the image Scout and the image secret scan read                                                               |
 | `image.context`        | `.`                                                                        | `docker build` context for `--build`                                                                         |
 | `image.dockerfile`     | —                                                                          | when it isn't `<context>/Dockerfile`                                                                         |
@@ -243,6 +244,26 @@ A typo is an error, not a silent default: an unknown setting stops every command
     a Python advisory (GitHub's rating when the advisory has a GHSA, else its CVSS 3.x score) or of a Composer one
     without a rating, the fixed version of a NuGet one (the lowest above the installed version). Only advisory IDs are sent, never a package list; answers are cached
     for 7 days in `<dataDir>/security/osv-cache.json`. Offline, findings go without and say so.
+- **eol:** runtimes, frameworks and base images against [endoflife.date](https://endoflife.date)'s catalogue: a
+  project on Node 18, PHP 7.4, .NET 6 or Laravel 8 gets no security fixes any more, whatever its dependencies'
+  advisories say. What it reads, per project:
+  - runtimes: `.nvmrc`, `.node-version`, `engines.node`; `.python-version`, `requires-python`, the Pipfile's
+    `python_version`, Poetry's `python`; `TargetFramework(s)` (.NET and .NET Framework); composer.json's
+    `require.php` and `config.platform.php`.
+  - frameworks: the project's direct dependencies the catalogue knows (Next.js, Angular, Vue, Nuxt, React, NestJS,
+    Electron, Laravel, Symfony, Drupal, TYPO3, Magento, Shopware, Craft, WordPress via Composer, Django, Wagtail,
+    Umbraco and more), at the version the lockfile has.
+  - base images: each Dockerfile's `FROM` (`node:18-alpine`, `php:7.4-fpm`, `mcr.microsoft.com/dotnet/aspnet:6.0`,
+    `nginx:1.25`), and the Alpine, Debian or Ubuntu release its tag names (`node:18-bullseye`). ARGs are filled in.
+
+  A version that runs (`.nvmrc`, a lockfile, a tag) is checked as it is; a range a manifest allows (`"php": "^7.4"`,
+  `engines: "16.x"`) only when every release it allows is past its end of life (`>=18` isn't). Past its end of life
+  `high`, ending within 90 days `low`; one step lower for a dev dependency, a test project or a build stage. The fix
+  names the smallest supported step and the latest (LTS lines only, for products that have them). One finding per
+  product, release line and file. The catalogue is downloaded whole (about 3 MB) and cached for 7 days in
+  `<dataDir>/security/eol-catalogue.json`; offline, an older copy is used and the target says so. What was read is in
+  `eol.json`. A config whose `checks` was written before 0.6.0 doesn't list `eol`: `doctor` says so.
+
 - **scout:** `docker scout cves` on the image as built: rebuild it after code or Dockerfile changes (`--build`, which
   also pulls the newest base image).
 - **secrets:** gitleaks on every commit of every branch, on the working tree including git-ignored files (build
@@ -299,6 +320,7 @@ is package names and versions, advisory IDs, and Scout's package identifiers.
 | `audit`, dotnet              | package names and versions (`dotnet restore`, `dotnet list package --vulnerable`); .NET's telemetry off                                                                             | the NuGet feeds the projects use                        |
 | `audit`, php                 | package names (`composer audit` asks for their advisories and matches the locked versions itself)                                                                                   | Packagist, or the Composer repositories configured      |
 | `audit`, python, dotnet, php | advisory IDs only, never a package list, to fill in severities and fixed versions (cached 7 days)                                                                                   | [OSV](https://osv.dev)                                  |
+| `eol`                        | nothing about the project: the whole catalogue is downloaded                                                                                                                        | endoflife.date                                          |
 | `scout`                      | the image's package identifiers (PURLs) and layer digests, not the image; Docker [doesn't keep them](https://docs.docker.com/scout/deep-dive/data-handling/) after a local analysis | Docker Scout                                            |
 | `secrets`                    | nothing: gitleaks reads the git history, the working tree and an export of the image locally                                                                                        |                                                         |
 | `semgrep`                    | the rulesets' names, to download them (and the sign-in, with `SEMGREP_APP_TOKEN`); `semgrep scan` uploads no code and no results, and its metrics are off                           | semgrep.dev; Docker Hub for the `semgrep/semgrep` image |

@@ -9,7 +9,7 @@ import { DEFAULTS, defaultImageName, defaultsFor, detectProjects, envFilesOf, no
 describe('scanboard.config.json', () => {
   it('nothing set: the defaults', () => {
     expect(parseConfig({})).toEqual(DEFAULTS);
-    expect(DEFAULTS.checks).toEqual(['audit', 'scout', 'secrets', 'semgrep', 'codeql']);
+    expect(DEFAULTS.checks).toEqual(['audit', 'eol', 'scout', 'secrets', 'semgrep', 'codeql']);
   });
 
   it('a full config: each setting taken, checks kept in the standard order', () => {

@@ -1,6 +1,6 @@
 ---
 name: scanboard-fix
-description: Work through the findings of scanboard (`<dataDir>/security/findings.json`) in this repository, whether its projects are Node (pnpm or npm), Python, .NET or PHP (Composer) - fix each one with a test, re-scan to confirm it is gone, commit it on a branch, or suppress it with a justified reason, and escalate what only a human can decide (secret rotation, risk acceptance). Use when the user asks to fix, triage or resolve security findings, CodeQL / Semgrep / gitleaks / pnpm audit / npm audit / pip-audit / NuGet vulnerability / composer audit / Docker Scout alerts, or runs /scanboard-fix (optionally with finding IDs, a check name, or a severity).
+description: Work through the findings of scanboard (`<dataDir>/security/findings.json`) in this repository, whether its projects are Node (pnpm or npm), Python, .NET or PHP (Composer) - fix each one with a test, re-scan to confirm it is gone, commit it on a branch, or suppress it with a justified reason, and escalate what only a human can decide (secret rotation, risk acceptance). Use when the user asks to fix, triage or resolve security findings, CodeQL / Semgrep / gitleaks / pnpm audit / npm audit / pip-audit / NuGet vulnerability / composer audit / end-of-life (eol) / Docker Scout alerts, or runs /scanboard-fix (optionally with finding IDs, a check name, or a severity).
 ---
 
 # scanboard-fix
@@ -30,7 +30,7 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
 
 - none: every open finding, most urgent first
 - finding IDs (`codeql-382e05d9 scout-69d2405a`): only those
-- a check (`codeql`, `semgrep`, `secrets`, `audit`, `scout`) or a minimum severity (`high`): that subset
+- a check (`codeql`, `semgrep`, `secrets`, `audit`, `eol`, `scout`) or a minimum severity (`high`): that subset
 - `new`: only the open findings marked `"new": true` (new since their check's previous run)
 
 ## Hard rules
@@ -93,6 +93,8 @@ For each, read the flagged code and enough context to decide, and the rule docum
 - audit: the advisory `url`, `package.ecosystem` (`npm`, `pypi`, `nuget`, `packagist`), `package.fixedIn`; for npm
   and Composer, `package.via` (which direct dependency pulls it in); for NuGet, `details` (direct or transitive, and
   in which projects); `area` (a dev dependency is used by dev tooling or test projects only).
+- eol: the `title` (what ended, and when), the `fix` (the smallest supported step and the latest), `details` (what
+  sets the version: `.nvmrc`, `engines.node`, a `FROM` line, a dependency), the `url` (endoflife.date's page).
 - scout: `package` and `fixedIn`. The advisory pages on scout.docker.com may need a login; for an OS package, what
   decides is whether the base image's repository already has the fixed version (step 3, by kind).
 - secrets: rule, location, `rotate` (never the value: rule 1).
@@ -158,6 +160,14 @@ By kind:
     comment in the commit naming the advisory. Never hand-edit `composer.lock`. **Abandoned** packages (rule
     `abandoned`, severity note): replacing one is a code change, not a version bump; propose it (the replacement the
     `fix` names) and escalate it, unless the user asked for it.
+- **End of life (eol).** A runtime: change the version where the finding says, and everywhere else that sets the same
+  runtime (search for it: `.nvmrc`, `engines`, Dockerfiles, CI workflows, `global.json`, hosting config), then
+  verify. A range (`"php": "^7.4"`, `engines.node`): widen it only once the project runs on the new version. A base
+  image: change the tag (keep the variant: `-alpine`, `-slim`), rebuild (`scanboard --build`). A framework past its
+  end of life (Laravel, Drupal, Next.js, Angular, Umbraco…): a major upgrade, often several, is a project, not a fix:
+  don't start it. Escalate it with the finding, the smallest supported step, the framework's upgrade guide and what
+  it touches here, unless the user asked for that upgrade. The same for a runtime whose move breaks the build or the
+  tests.
 - **Image OS packages (scout apk / deb).** Find the base image in the Dockerfile (`FROM`). Check whether its
   repository has the fixed version:
 

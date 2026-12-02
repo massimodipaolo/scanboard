@@ -1,6 +1,7 @@
 /**
- * The audit check end to end, from dist/: each sample assembled by make.mts, `scanboard audit` run in it, the result
- * checked. Run by CI on Linux and Windows, and by hand before a release:
+ * The audit check end to end, from dist/: each sample assembled by make.mts, `scanboard audit` run in it (and
+ * `scanboard eol` where a case says what it expects), the result checked. Run by CI on Linux and Windows, and by hand
+ * before a release:
  *
  *   pnpm build && pnpm e2e:audit               # every case
  *   pnpm e2e:audit node-npm                     # some of them
@@ -26,6 +27,8 @@ interface Case {
   tools: RegExp[];
   /** finding ID → its area and package */
   expect: Record<string, { area: 'prod-dependency' | 'dev-dependency'; ecosystem: string; name: string }>;
+  /** then `scanboard eol` in the same sample: finding ID → its rule and file (needs endoflife.date) */
+  eol?: Record<string, { rule: string; file: string }>;
 }
 
 const CASES: Case[] = [
@@ -46,6 +49,8 @@ const CASES: Case[] = [
       'audit-ad5d12e8': { area: 'prod-dependency', ecosystem: 'nuget', name: 'Newtonsoft.Json' },
       'audit-a2438034': { area: 'dev-dependency', ecosystem: 'nuget', name: 'System.Text.Json' }, // test project only
     },
+    // .NET 8 ended on 2026-11-10: the API targets net8.0
+    eol: { 'eol-8e928e66': { rule: 'eol/dotnet', file: 'api/Shop.Api/Shop.Api.csproj' } },
   },
   {
     sample: 'php-composer',
@@ -99,6 +104,20 @@ function check(c: Case): string[] {
       problems.push(`${id}: ${f.package?.ecosystem}/${f.package?.name} ${f.area}, expected ${want.ecosystem}/${want.name} ${want.area}`);
   }
   if (!problems.length) console.log(`\n✔ ${c.sample}: ${result.findings.length} findings, ${result.tool}`);
+  if (c.eol) {
+    const eol = spawnSync(process.execPath, [cli, 'eol'], { cwd: dir, encoding: 'utf8', timeout: 5 * 60_000 });
+    process.stdout.write(eol.stdout ?? '');
+    process.stderr.write(eol.stderr ?? '');
+    if (eol.status !== 1) return [...problems, `scanboard eol exited ${eol.status}, expected 1 (open findings)`];
+    const found = (JSON.parse(readFileSync(join(dir, '.scanboard', 'security', 'checks', 'eol.json'), 'utf8')) as CheckResult).findings;
+    for (const [id, want] of Object.entries(c.eol)) {
+      const f = found.find((x) => x.id === id);
+      if (!f) problems.push(`${id} (${want.rule} in ${want.file}) missing`);
+      else if (f.rule !== want.rule || f.file !== want.file)
+        problems.push(`${id}: ${f.rule} in ${f.file}, expected ${want.rule} in ${want.file}`);
+    }
+    if (!problems.length) console.log(`✔ ${c.sample}, eol: ${found.length} findings`);
+  }
   return problems;
 }
 

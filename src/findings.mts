@@ -20,6 +20,7 @@ import {
   type LockedPackage,
 } from './composer.mjs';
 import type { DotnetVulnerability } from './dotnet.mjs';
+import type { EolHit, EolRelease } from './eol.mjs';
 import { directDependents, fixedFromRange, installedVersions, type NpmAuditReport, type PackageLock } from './npm.mjs';
 import { normalizeName, type PipAuditReport } from './python.mjs';
 
@@ -642,6 +643,71 @@ export function fromComposerAudit(
   return [...byId.values()];
 }
 
+// ---------- eol: runtimes, frameworks and base images past their end of life (eol.mts)
+
+const releaseName = (r: EolRelease) => `${r.name}${r.codename ? ` (${r.codename})` : ''}`;
+
+/**
+ * Findings from the pins eol.mts found past (or near) their end of life. One per product, release line and file: the
+ * same Node line in .nvmrc and the Dockerfile is two places to change. Past its end of life `high`, ending within 90
+ * days `low`; one step lower for a dev dependency, a test project or a build stage.
+ */
+export function fromEol(hits: EolHit[]): SecurityFinding[] {
+  const byId = new Map<string, SecurityFinding>();
+  for (const { pin, product, release, status, step, latest } of hits) {
+    const id = idOf('eol', `${product.name}\0${release.name}\0${pin.file}`);
+    const severity: Severity = status === 'ended' ? (pin.secondary ? 'medium' : 'high') : pin.secondary ? 'note' : 'low';
+    const seen = byId.get(id);
+    if (seen) {
+      // the same line twice in one file (two build stages): the more urgent one, both named
+      if (SEVERITIES.indexOf(severity) < SEVERITIES.indexOf(seen.severity)) Object.assign(seen, { severity, line: pin.line });
+      if (!seen.details?.includes(pin.what)) seen.details = `${pin.what} · ${seen.details}`;
+      continue;
+    }
+    const name = `${product.label} ${releaseName(release)}`;
+    const when = release.eolFrom ? ` on ${release.eolFrom}` : '';
+    const until = (r: EolRelease) => (r.eolFrom ? ` (until ${r.eolFrom})` : '');
+    const target = !step
+      ? `a supported ${product.label} release`
+      : latest && latest.name !== step.name
+        ? `${product.label} ${step.name}${until(step)}, the smallest step, or ${latest.name}${until(latest)}, the latest`
+        : `${product.label} ${step.name}${until(step)}`;
+    const where = `${pin.what} in ${pin.file}`;
+    const fix = pin.range
+      ? `Allow ${target}: widen ${where} ("${pin.range.text}") once the project runs on it, then run the tests.`
+      : pin.kind === 'framework'
+        ? `Upgrade ${pin.what} to ${target}: a major upgrade, so follow ${product.label}'s upgrade guide one release at a time, then run the tests.`
+        : pin.kind === 'image'
+          ? `Move the image to ${target} (${where}), rebuild and run the tests.`
+          : `Move to ${target}: change ${where}, and wherever else the version is set (CI, Dockerfile, hosting), then run the tests.`;
+    byId.set(id, {
+      id,
+      check: 'eol',
+      severity,
+      area: pin.kind === 'image' ? 'image' : pin.secondary ? 'dev-dependency' : 'prod-dependency',
+      rule: `eol/${product.name}`,
+      title: status === 'ended' ? `${name} reached its end of life${when}` : `${name} reaches its end of life${when}`,
+      location: pin.line ? `${pin.file}:${pin.line}` : pin.file,
+      file: pin.file,
+      line: pin.line,
+      package: pin.package ? { ...pin.package, fixedIn: step?.latest } : undefined,
+      fix,
+      fixable: false,
+      url: `https://endoflife.date/${product.name}`,
+      details: [
+        pin.range
+          ? `${pin.what} "${pin.range.text}" allows only releases past or near their end of life`
+          : `${pin.what} ${pin.version ?? ''}`.trim(),
+        pin.secondary ? (pin.kind === 'image' ? 'a build stage' : 'dev or test only') : '',
+        pin.project ?? '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    });
+  }
+  return [...byId.values()];
+}
+
 // ---------- audit: one part per project, merged into the one check
 
 /** One project's audit: its findings, or why it couldn't be audited. */
@@ -852,6 +918,7 @@ export function byPriority(a: SecurityFinding, b: SecurityFinding): number {
 
 export const CHECK_LABEL: Record<Check, string> = {
   audit: 'dependency audit',
+  eol: 'end of life',
   scout: 'Docker Scout',
   secrets: 'gitleaks',
   semgrep: 'Semgrep',

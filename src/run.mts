@@ -1,7 +1,7 @@
 /**
  * Every security check in one run, and one report of what they found.
  *
- *   scanboard                       # the configured checks (default all five: audit, scout, secrets, semgrep, codeql)
+ *   scanboard                       # the configured checks (default all six: audit, eol, scout, secrets, semgrep, codeql)
  *   scanboard audit scout           # some of them (the others keep their last result in the report)
  *   scanboard --build               # rebuild the Docker image first (scout and the image secret scan read it)
  *   scanboard --report-only         # no scan: rebuild the report from the last results (after editing suppressions)
@@ -11,6 +11,7 @@
  *   scanboard --baseline            # exit 1 only for open findings not in the baseline (a pre-push hook)
  *
  *   audit    pnpm, npm, pip-audit, dotnet, composer: known vulnerabilities in the dependencies (production and dev, told apart)
+ *   eol      endoflife.date (eol.mts): runtimes, frameworks and base images past their end of life
  *   scout    Docker Scout: CVEs in the image (OS packages, Node, the npm packages it ships)
  *   secrets  gitleaks (gitleaks.mts): git history, working tree and image, including own .env values
  *   semgrep  Semgrep registry rulesets on the sources, in Docker (semgrep.mts)
@@ -66,7 +67,8 @@ import { parseArgs } from 'node:util';
 import { fmt } from './cli-steps.mjs';
 import { CODEQL_LANGUAGES, codeqlLanguages, type CodeqlLanguage } from './codeql-languages.mjs';
 import { loadFindings } from './codeql-report.mjs';
-import { loadProjectOrExit, projectDir, scannerArgs, type ProjectSpec } from './config.mjs';
+import { loadProjectOrExit, projectDir, repositoryFiles, scannerArgs, type ProjectSpec } from './config.mjs';
+import { collectPins, evaluatePins, loadCatalogue } from './eol.mjs';
 import {
   applySuppressions,
   byPriority,
@@ -80,6 +82,7 @@ import {
   fromScout,
   fromComposerAudit,
   fromDotnetAudit,
+  fromEol,
   fromNpmAudit,
   fromPipAudit,
   fromSemgrep,
@@ -115,10 +118,10 @@ import {
 import { renderHtmlReport } from './report-html.mjs';
 import { toSarif } from './sarif.mjs';
 
-const USAGE = `Usage: scanboard [audit] [scout] [secrets] [semgrep] [codeql] [--build] [--image <name>] [--report-only] [--open]
+const USAGE = `Usage: scanboard [audit] [eol] [scout] [secrets] [semgrep] [codeql] [--build] [--image <name>] [--report-only] [--open]
                  [--fail-on <severity>] [--baseline] [--save-baseline]
 
-  audit | scout | secrets | semgrep | codeql   the checks to run (default: "checks" in scanboard.config.json, or all five)
+  audit | eol | scout | secrets | semgrep | codeql   the checks to run (default: "checks" in scanboard.config.json, or all)
   --build          rebuild the Docker image first (docker build --pull, with image.* from scanboard.config.json)
   --image <name>   image for scout and the image secret scan (default: image.name, or <folder>:local)
   --report-only    run nothing: rebuild the reports and findings.json from the last results
@@ -780,7 +783,51 @@ const runCodeql: Runner = async (logFile) => {
   });
 };
 
-const RUNNERS: Record<Check, Runner> = { audit: runAudit, scout: runScout, secrets: runSecrets, semgrep: runSemgrep, codeql: runCodeql };
+/**
+ * Runtimes, frameworks and base images against endoflife.date's catalogue (eol.mts): downloaded whole, cached 7 days,
+ * so nothing about the project leaves the machine. What was read and what was found go to eol.json.
+ */
+const runEol: Runner = async () => {
+  const target = 'runtimes, frameworks and base images';
+  const loaded = await loadCatalogue(join(out, 'eol-catalogue.json'));
+  if (typeof loaded === 'string') return { status: 'error', reason: loaded, target, findings: [] };
+  const files = repositoryFiles(root).map((f) => f.replace(/\\/g, '/'));
+  const read = (f: string) => {
+    try {
+      return readFileSync(join(root, f), 'utf8');
+    } catch {
+      return undefined;
+    }
+  };
+  const today = new Date().toISOString().slice(0, 10);
+  const pins = collectPins(project.projects, files, read, loaded.catalogue);
+  const hits = evaluatePins(pins, loaded.catalogue, today);
+  const reportFile = join(out, 'eol.json');
+  writeFileSync(
+    reportFile,
+    JSON.stringify(
+      { today, catalogue: loaded.catalogue.fetchedAt, pins, hits: hits.map((h) => ({ ...h, product: h.product.name })) },
+      null,
+      2,
+    ),
+  );
+  const of = new Date(loaded.catalogue.fetchedAt).toISOString().slice(0, 10);
+  return withFindings({
+    target: `${target}: ${pins.length} version${pins.length === 1 ? '' : 's'} read, endoflife.date of ${of}${loaded.note ? ` (${loaded.note})` : ''}`,
+    tool: 'endoflife.date',
+    report: rel(reportFile),
+    findings: fromEol(hits),
+  });
+};
+
+const RUNNERS: Record<Check, Runner> = {
+  audit: runAudit,
+  eol: runEol,
+  scout: runScout,
+  secrets: runSecrets,
+  semgrep: runSemgrep,
+  codeql: runCodeql,
+};
 /** Scout and the image secret scan read the image: with --build they wait for it, the others start at once. */
 const NEEDS_IMAGE: Check[] = ['scout', 'secrets'];
 
