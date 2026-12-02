@@ -139,7 +139,7 @@ const USAGE = `Usage: scanboard [audit] [eol] [scout] [trivy] [secrets] [semgrep
   --save-baseline  accept the current findings as the baseline, at the end (with --report-only: from the last results)
   -h, --help
 
-Other commands: scanboard init · scanboard doctor · scanboard tool <gitleaks|semgrep|codeql> [options]`;
+Other commands: scanboard init · scanboard doctor · scanboard sbom · scanboard tool <gitleaks|semgrep|codeql> [options]`;
 
 let parsed: {
   values: {

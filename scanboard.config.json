@@ -1,7 +1,7 @@
 {
   "$schema": "./config.schema.json",
   "projects": [{ "type": "node", "path": "." }],
-  "checks": ["audit", "scout", "secrets", "semgrep", "codeql"],
+  "checks": ["audit", "eol", "scout", "secrets", "semgrep", "codeql"],
   "areas": {
     "app": ["src/"],
     "scripts": [],
