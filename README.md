@@ -97,6 +97,7 @@ scanboard tool codeql …       # one scanner on its own, with its options (--he
 scanboard tool codeql --language python   # one CodeQL language: javascript, python, csharp
 scanboard init [--plugin | --skill]
 scanboard doctor
+scanboard sbom [--out <folder>]   # a CycloneDX SBOM of each project's production dependencies (see SBOM)
 ```
 
 With `init`'s script, `pnpm security <check> …` is the same as `scanboard <check> …` (with npm, `npx scanboard <check> …`:
@@ -314,6 +315,33 @@ A typo is an error, not a silent default: an unknown setting stops every command
   about it. [docs/install-codeql.md](docs/install-codeql.md) has install and upgrade scripts for Windows, Linux and
   macOS that do this.
 
+## SBOM
+
+`scanboard sbom` writes a [CycloneDX](https://cyclonedx.org) 1.6 SBOM of each project's production dependencies, from
+its lockfile: `<dataDir>/sbom/<type>-<folder>.cdx.json` (`node-root.cdx.json`, `dotnet-api-Shop.slnx.cdx.json`), or
+in `--out`. It's what the EU Cyber Resilience Act asks makers to keep for each release. Not a check: it finds nothing,
+and it isn't in the report.
+
+- **node, python, php:** [syft](https://github.com/anchore/syft) (Apache-2.0) from its image, pinned by digest
+  (`anchore/syft:v1.57.2@sha256:…`), with only the cataloger of the project's lockfile (`package-lock.json`,
+  `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`; `uv.lock`, `Pipfile.lock`, `poetry.lock`, requirements files;
+  `composer.lock`), and no network (`--network none`): what the lockfile says, nothing looked up. `node_modules`,
+  `vendor/` and virtual environments are skipped. Dev dependencies are left out, and what only they pull in: syft
+  does it for `package-lock.json` and Composer; scanboard for the other node lockfiles, from the project's production
+  dependencies through the lockfile's graph (yarn's from each workspace's `package.json`, since `yarn.lock` doesn't
+  tell them apart), and for Python from uv's production export (`uv export --no-default-groups`, so uv is needed with
+  `uv.lock`), Pipfile.lock's `default` section, or the requirements files that aren't dev ones. From the binary
+  `bun.lockb` they can't be told apart: the SBOM says so. Requirements files
+  give only their pinned (`==`) entries, without the packages they pull in: lock the project for a complete SBOM.
+- **dotnet:** `dotnet restore`, then `dotnet list package --include-transitive`: every package the build resolves, in
+  any target framework, test projects left out.
+
+Each SBOM names the project as its subject (`metadata.component`: the name and version from `package.json`,
+`composer.json` or `pyproject.toml`, else the folder's), lists the packages with their package URLs (and the licences
+the lockfile records), and starts the dependency graph at the project's direct dependencies. For .NET the graph stops
+there: the package list doesn't say which package pulls which. Exit code 0, or 2 when a project's SBOM couldn't be
+written (the others still are).
+
 ## The skill: scanboard-fix
 
 A Claude Code skill that works through the report: triage, then one verified commit per root cause (with a test),
@@ -346,6 +374,7 @@ database and matches locally).
 | `secrets`                    | nothing: gitleaks reads the git history, the working tree and an export of the image locally                                                                                        |                                                         |
 | `semgrep`                    | the rulesets' names, to download them (and the sign-in, with `SEMGREP_APP_TOKEN`); `semgrep scan` uploads no code and no results, and its metrics are off                           | semgrep.dev; Docker Hub for the `semgrep/semgrep` image |
 | `codeql`                     | nothing about the code: the query packs are downloaded                                                                                                                              | GitHub's container registry (ghcr.io)                   |
+| `sbom`                       | nothing: syft runs without network; for dotnet projects, the restore (as for `audit`)                                                                                               | Docker Hub for syft's image; the NuGet feeds            |
 
 Also: npx downloads scanboard from npm; `--build` pulls the Dockerfile's base images (`docker build --pull`); without
 the package in `node_modules`, `init` points the files' `$schema` to unpkg, which your editor fetches. The report is
@@ -357,7 +386,8 @@ written locally, and the HTML report loads nothing from the network.
 | --------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | Node ≥ 22, git                    | everything                                                                           | free                                                                                                      |
 | pnpm, npm ≥ 7, yarn, bun ≥ 1.2.15 | audit of node projects (whichever the lockfile belongs to; yarn 2+ through corepack) | free                                                                                                      |
-| uv, pip-audit                     | audit of python projects                                                             | free (MIT / Apache-2.0); e.g. `pipx install uv pip-audit`                                                 |
+| uv, pip-audit                     | audit of python projects (uv also for the SBOM of one with `uv.lock`)                | free (MIT / Apache-2.0); e.g. `pipx install uv pip-audit`                                                 |
+| syft                              | `sbom` of node, python and php projects (run from its image: nothing to install)     | free (Apache-2.0)                                                                                         |
 | .NET SDK ≥ 8                      | audit of dotnet projects                                                             | free (MIT)                                                                                                |
 | Composer ≥ 2.6                    | audit of php projects (with PHP, which it runs on)                                   | free (MIT)                                                                                                |
 | Docker                            | scout or trivy, semgrep, image scans                                                 | Docker Desktop needs a paid subscription for commercial use in larger companies; check yours covers Scout |

@@ -1,0 +1,420 @@
+{
+  "version": 1,
+  "parameters": "--include-transitive",
+  "projects": [
+    {
+      "path": "/work/mixed/api/Shop.Api.Tests/Shop.Api.Tests.csproj",
+      "frameworks": [
+        {
+          "framework": "net8.0",
+          "topLevelPackages": [
+            {
+              "id": "Microsoft.NET.Test.Sdk",
+              "requestedVersion": "17.14.1",
+              "resolvedVersion": "17.14.1"
+            },
+            {
+              "id": "System.Text.Json",
+              "requestedVersion": "8.0.0",
+              "resolvedVersion": "8.0.0"
+            },
+            {
+              "id": "xunit",
+              "requestedVersion": "2.9.3",
+              "resolvedVersion": "2.9.3"
+            },
+            {
+              "id": "xunit.runner.visualstudio",
+              "requestedVersion": "3.1.5",
+              "resolvedVersion": "3.1.5"
+            }
+          ],
+          "transitivePackages": [
+            {
+              "id": "Azure.Core",
+              "resolvedVersion": "1.25.0"
+            },
+            {
+              "id": "Azure.Identity",
+              "resolvedVersion": "1.7.0"
+            },
+            {
+              "id": "Microsoft.Bcl.AsyncInterfaces",
+              "resolvedVersion": "1.1.1"
+            },
+            {
+              "id": "Microsoft.CodeCoverage",
+              "resolvedVersion": "17.14.1"
+            },
+            {
+              "id": "Microsoft.CSharp",
+              "resolvedVersion": "4.5.0"
+            },
+            {
+              "id": "Microsoft.Data.SqlClient",
+              "resolvedVersion": "5.1.0"
+            },
+            {
+              "id": "Microsoft.Data.SqlClient.SNI.runtime",
+              "resolvedVersion": "5.1.0"
+            },
+            {
+              "id": "Microsoft.Identity.Client",
+              "resolvedVersion": "4.47.2"
+            },
+            {
+              "id": "Microsoft.Identity.Client.Extensions.Msal",
+              "resolvedVersion": "2.19.3"
+            },
+            {
+              "id": "Microsoft.IdentityModel.Abstractions",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.IdentityModel.JsonWebTokens",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.IdentityModel.Logging",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.IdentityModel.Protocols",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.IdentityModel.Protocols.OpenIdConnect",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.IdentityModel.Tokens",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.NETCore.Platforms",
+              "resolvedVersion": "1.1.0"
+            },
+            {
+              "id": "Microsoft.NETCore.Targets",
+              "resolvedVersion": "1.1.0"
+            },
+            {
+              "id": "Microsoft.SqlServer.Server",
+              "resolvedVersion": "1.0.0"
+            },
+            {
+              "id": "Microsoft.TestPlatform.ObjectModel",
+              "resolvedVersion": "17.14.1"
+            },
+            {
+              "id": "Microsoft.TestPlatform.TestHost",
+              "resolvedVersion": "17.14.1"
+            },
+            {
+              "id": "Microsoft.Win32.SystemEvents",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "Newtonsoft.Json",
+              "resolvedVersion": "13.0.3"
+            },
+            {
+              "id": "System.Collections.Immutable",
+              "resolvedVersion": "8.0.0"
+            },
+            {
+              "id": "System.Configuration.ConfigurationManager",
+              "resolvedVersion": "6.0.1"
+            },
+            {
+              "id": "System.Diagnostics.DiagnosticSource",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Drawing.Common",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Formats.Asn1",
+              "resolvedVersion": "5.0.0"
+            },
+            {
+              "id": "System.IdentityModel.Tokens.Jwt",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "System.Memory",
+              "resolvedVersion": "4.5.4"
+            },
+            {
+              "id": "System.Memory.Data",
+              "resolvedVersion": "1.0.2"
+            },
+            {
+              "id": "System.Numerics.Vectors",
+              "resolvedVersion": "4.5.0"
+            },
+            {
+              "id": "System.Reflection.Metadata",
+              "resolvedVersion": "8.0.0"
+            },
+            {
+              "id": "System.Runtime",
+              "resolvedVersion": "4.3.0"
+            },
+            {
+              "id": "System.Runtime.Caching",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Runtime.CompilerServices.Unsafe",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Security.AccessControl",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Security.Cryptography.Cng",
+              "resolvedVersion": "5.0.0"
+            },
+            {
+              "id": "System.Security.Cryptography.ProtectedData",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Security.Permissions",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Security.Principal.Windows",
+              "resolvedVersion": "5.0.0"
+            },
+            {
+              "id": "System.Text.Encoding",
+              "resolvedVersion": "4.3.0"
+            },
+            {
+              "id": "System.Text.Encoding.CodePages",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Text.Encodings.Web",
+              "resolvedVersion": "8.0.0"
+            },
+            {
+              "id": "System.Threading.Tasks.Extensions",
+              "resolvedVersion": "4.5.4"
+            },
+            {
+              "id": "System.Windows.Extensions",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "xunit.abstractions",
+              "resolvedVersion": "2.0.3"
+            },
+            {
+              "id": "xunit.analyzers",
+              "resolvedVersion": "1.18.0"
+            },
+            {
+              "id": "xunit.assert",
+              "resolvedVersion": "2.9.3"
+            },
+            {
+              "id": "xunit.core",
+              "resolvedVersion": "2.9.3"
+            },
+            {
+              "id": "xunit.extensibility.core",
+              "resolvedVersion": "2.9.3"
+            },
+            {
+              "id": "xunit.extensibility.execution",
+              "resolvedVersion": "2.9.3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "/work/mixed/api/Shop.Api/Shop.Api.csproj",
+      "frameworks": [
+        {
+          "framework": "net8.0",
+          "topLevelPackages": [
+            {
+              "id": "Microsoft.Data.SqlClient",
+              "requestedVersion": "5.1.0",
+              "resolvedVersion": "5.1.0"
+            },
+            {
+              "id": "Newtonsoft.Json",
+              "requestedVersion": "12.0.1",
+              "resolvedVersion": "12.0.1"
+            }
+          ],
+          "transitivePackages": [
+            {
+              "id": "Azure.Core",
+              "resolvedVersion": "1.25.0"
+            },
+            {
+              "id": "Azure.Identity",
+              "resolvedVersion": "1.7.0"
+            },
+            {
+              "id": "Microsoft.Bcl.AsyncInterfaces",
+              "resolvedVersion": "1.1.1"
+            },
+            {
+              "id": "Microsoft.CSharp",
+              "resolvedVersion": "4.5.0"
+            },
+            {
+              "id": "Microsoft.Data.SqlClient.SNI.runtime",
+              "resolvedVersion": "5.1.0"
+            },
+            {
+              "id": "Microsoft.Identity.Client",
+              "resolvedVersion": "4.47.2"
+            },
+            {
+              "id": "Microsoft.Identity.Client.Extensions.Msal",
+              "resolvedVersion": "2.19.3"
+            },
+            {
+              "id": "Microsoft.IdentityModel.Abstractions",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.IdentityModel.JsonWebTokens",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.IdentityModel.Logging",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.IdentityModel.Protocols",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.IdentityModel.Protocols.OpenIdConnect",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.IdentityModel.Tokens",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "Microsoft.NETCore.Platforms",
+              "resolvedVersion": "1.1.0"
+            },
+            {
+              "id": "Microsoft.NETCore.Targets",
+              "resolvedVersion": "1.1.0"
+            },
+            {
+              "id": "Microsoft.SqlServer.Server",
+              "resolvedVersion": "1.0.0"
+            },
+            {
+              "id": "Microsoft.Win32.SystemEvents",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Configuration.ConfigurationManager",
+              "resolvedVersion": "6.0.1"
+            },
+            {
+              "id": "System.Diagnostics.DiagnosticSource",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Drawing.Common",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Formats.Asn1",
+              "resolvedVersion": "5.0.0"
+            },
+            {
+              "id": "System.IdentityModel.Tokens.Jwt",
+              "resolvedVersion": "6.24.0"
+            },
+            {
+              "id": "System.Memory",
+              "resolvedVersion": "4.5.4"
+            },
+            {
+              "id": "System.Memory.Data",
+              "resolvedVersion": "1.0.2"
+            },
+            {
+              "id": "System.Numerics.Vectors",
+              "resolvedVersion": "4.5.0"
+            },
+            {
+              "id": "System.Runtime",
+              "resolvedVersion": "4.3.0"
+            },
+            {
+              "id": "System.Runtime.Caching",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Runtime.CompilerServices.Unsafe",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Security.AccessControl",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Security.Cryptography.Cng",
+              "resolvedVersion": "5.0.0"
+            },
+            {
+              "id": "System.Security.Cryptography.ProtectedData",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Security.Permissions",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Security.Principal.Windows",
+              "resolvedVersion": "5.0.0"
+            },
+            {
+              "id": "System.Text.Encoding",
+              "resolvedVersion": "4.3.0"
+            },
+            {
+              "id": "System.Text.Encoding.CodePages",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Text.Encodings.Web",
+              "resolvedVersion": "6.0.0"
+            },
+            {
+              "id": "System.Text.Json",
+              "resolvedVersion": "4.7.2"
+            },
+            {
+              "id": "System.Threading.Tasks.Extensions",
+              "resolvedVersion": "4.5.4"
+            },
+            {
+              "id": "System.Windows.Extensions",
+              "resolvedVersion": "6.0.0"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

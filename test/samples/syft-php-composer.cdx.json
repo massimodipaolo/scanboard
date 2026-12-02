@@ -1,0 +1,341 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:438c7075-5116-4787-beb9-edbe9682c361",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-02T20:48:26Z",
+    "tools": { "components": [{ "type": "application", "author": "anchore", "name": "syft", "version": "1.57.2" }] },
+    "component": { "bom-ref": "dfcd457ff0b35452", "type": "file", "name": "/src" }
+  },
+  "components": [
+    {
+      "bom-ref": "pkg:composer/doctrine/deprecations@1.2.0?package-id=b0ca7800b3d9f471",
+      "type": "library",
+      "name": "doctrine/deprecations",
+      "version": "1.2.0",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:doctrine\\/deprecations:doctrine\\/deprecations:1.2.0:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/doctrine/deprecations@1.2.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/doctrine/lexer@2.1.1?package-id=a0b6a466d9dc201f",
+      "type": "library",
+      "name": "doctrine/lexer",
+      "version": "2.1.1",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:doctrine\\/lexer:doctrine\\/lexer:2.1.1:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/doctrine/lexer@2.1.1",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/egulias/email-validator@3.2.6?package-id=1889f4df4e14c338",
+      "type": "library",
+      "name": "egulias/email-validator",
+      "version": "3.2.6",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:egulias\\/email-validator:egulias\\/email-validator:3.2.6:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/egulias/email-validator@3.2.6",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:egulias\\/email-validator:egulias\\/email_validator:3.2.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:egulias\\/email_validator:egulias\\/email-validator:3.2.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:egulias\\/email_validator:egulias\\/email_validator:3.2.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:egulias\\/email:egulias\\/email-validator:3.2.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:egulias\\/email:egulias\\/email_validator:3.2.6:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/guzzlehttp/guzzle@7.4.0?package-id=4161c4b062771b81",
+      "type": "library",
+      "name": "guzzlehttp/guzzle",
+      "version": "7.4.0",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:guzzlehttp\\/guzzle:guzzlehttp\\/guzzle:7.4.0:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/guzzlehttp/guzzle@7.4.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/guzzlehttp/promises@1.5.3?package-id=ba7e04ee07e4cfbb",
+      "type": "library",
+      "name": "guzzlehttp/promises",
+      "version": "1.5.3",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:guzzlehttp\\/promises:guzzlehttp\\/promises:1.5.3:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/guzzlehttp/promises@1.5.3",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/guzzlehttp/psr7@2.1.0?package-id=204688ff2dad2e01",
+      "type": "library",
+      "name": "guzzlehttp/psr7",
+      "version": "2.1.0",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:guzzlehttp\\/psr7:guzzlehttp\\/psr7:2.1.0:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/guzzlehttp/psr7@2.1.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/psr/http-client@1.0.3?package-id=473d83842dd6a583",
+      "type": "library",
+      "name": "psr/http-client",
+      "version": "1.0.3",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:psr\\/http-client:psr\\/http-client:1.0.3:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/psr/http-client@1.0.3",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http-client:psr\\/http_client:1.0.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http_client:psr\\/http-client:1.0.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http_client:psr\\/http_client:1.0.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http:psr\\/http-client:1.0.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http:psr\\/http_client:1.0.3:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/psr/http-factory@1.1.0?package-id=be955475ffc18ffa",
+      "type": "library",
+      "name": "psr/http-factory",
+      "version": "1.1.0",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:psr\\/http-factory:psr\\/http-factory:1.1.0:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/psr/http-factory@1.1.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http-factory:psr\\/http_factory:1.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http_factory:psr\\/http-factory:1.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http_factory:psr\\/http_factory:1.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http:psr\\/http-factory:1.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http:psr\\/http_factory:1.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/psr/http-message@1.1?package-id=767ba178389045d0",
+      "type": "library",
+      "name": "psr/http-message",
+      "version": "1.1",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:psr\\/http-message:psr\\/http-message:1.1:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/psr/http-message@1.1",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http-message:psr\\/http_message:1.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http_message:psr\\/http-message:1.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http_message:psr\\/http_message:1.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http:psr\\/http-message:1.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:psr\\/http:psr\\/http_message:1.1:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/ralouphie/getallheaders@3.0.3?package-id=3eb958f4b6eac6e3",
+      "type": "library",
+      "name": "ralouphie/getallheaders",
+      "version": "3.0.3",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:ralouphie\\/getallheaders:ralouphie\\/getallheaders:3.0.3:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/ralouphie/getallheaders@3.0.3",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/swiftmailer/swiftmailer@v6.3.0?package-id=e1eba8d820018f3c",
+      "type": "library",
+      "name": "swiftmailer/swiftmailer",
+      "version": "v6.3.0",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:swiftmailer\\/swiftmailer:swiftmailer\\/swiftmailer:v6.3.0:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/swiftmailer/swiftmailer@v6.3.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/symfony/deprecation-contracts@v2.5.4?package-id=43e48d5dd35646be",
+      "type": "library",
+      "name": "symfony/deprecation-contracts",
+      "version": "v2.5.4",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:symfony\\/deprecation-contracts:symfony\\/deprecation-contracts:v2.5.4:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/symfony/deprecation-contracts@v2.5.4",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/deprecation-contracts:symfony\\/deprecation_contracts:v2.5.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/deprecation_contracts:symfony\\/deprecation-contracts:v2.5.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/deprecation_contracts:symfony\\/deprecation_contracts:v2.5.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/deprecation:symfony\\/deprecation-contracts:v2.5.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/deprecation:symfony\\/deprecation_contracts:v2.5.4:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/symfony/polyfill-iconv@v1.43.0?package-id=a90dfbde5e83a086",
+      "type": "library",
+      "name": "symfony/polyfill-iconv",
+      "version": "v1.43.0",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:symfony\\/polyfill-iconv:symfony\\/polyfill-iconv:v1.43.0:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/symfony/polyfill-iconv@v1.43.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill-iconv:symfony\\/polyfill_iconv:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill_iconv:symfony\\/polyfill-iconv:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill_iconv:symfony\\/polyfill_iconv:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill:symfony\\/polyfill-iconv:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill:symfony\\/polyfill_iconv:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/symfony/polyfill-intl-idn@v1.43.0?package-id=a1d26b5281694306",
+      "type": "library",
+      "name": "symfony/polyfill-intl-idn",
+      "version": "v1.43.0",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:symfony\\/polyfill-intl-idn:symfony\\/polyfill-intl-idn:v1.43.0:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/symfony/polyfill-intl-idn@v1.43.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill-intl-idn:symfony\\/polyfill_intl_idn:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill_intl_idn:symfony\\/polyfill-intl-idn:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill_intl_idn:symfony\\/polyfill_intl_idn:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill-intl:symfony\\/polyfill-intl-idn:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill-intl:symfony\\/polyfill_intl_idn:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill_intl:symfony\\/polyfill-intl-idn:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill_intl:symfony\\/polyfill_intl_idn:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill:symfony\\/polyfill-intl-idn:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill:symfony\\/polyfill_intl_idn:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/symfony/polyfill-intl-normalizer@v1.43.0?package-id=6224a1dcbef4cb43",
+      "type": "library",
+      "name": "symfony/polyfill-intl-normalizer",
+      "version": "v1.43.0",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:symfony\\/polyfill-intl-normalizer:symfony\\/polyfill-intl-normalizer:v1.43.0:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/symfony/polyfill-intl-normalizer@v1.43.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:symfony\\/polyfill-intl-normalizer:symfony\\/polyfill_intl_normalizer:v1.43.0:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:symfony\\/polyfill_intl_normalizer:symfony\\/polyfill-intl-normalizer:v1.43.0:*:*:*:*:*:*:*"
+        },
+        {
+          "name": "syft:cpe23",
+          "value": "cpe:2.3:a:symfony\\/polyfill_intl_normalizer:symfony\\/polyfill_intl_normalizer:v1.43.0:*:*:*:*:*:*:*"
+        },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill-intl:symfony\\/polyfill-intl-normalizer:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill-intl:symfony\\/polyfill_intl_normalizer:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill_intl:symfony\\/polyfill-intl-normalizer:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill_intl:symfony\\/polyfill_intl_normalizer:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill:symfony\\/polyfill-intl-normalizer:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill:symfony\\/polyfill_intl_normalizer:v1.43.0:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:composer/symfony/polyfill-mbstring@v1.43.3?package-id=b818df7dca4ef486",
+      "type": "library",
+      "name": "symfony/polyfill-mbstring",
+      "version": "v1.43.3",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "cpe": "cpe:2.3:a:symfony\\/polyfill-mbstring:symfony\\/polyfill-mbstring:v1.43.3:*:*:*:*:*:*:*",
+      "purl": "pkg:composer/symfony/polyfill-mbstring@v1.43.3",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "php-composer-lock-cataloger" },
+        { "name": "syft:package:language", "value": "php" },
+        { "name": "syft:package:type", "value": "php-composer" },
+        { "name": "syft:package:metadataType", "value": "php-composer-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill-mbstring:symfony\\/polyfill_mbstring:v1.43.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill_mbstring:symfony\\/polyfill-mbstring:v1.43.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill_mbstring:symfony\\/polyfill_mbstring:v1.43.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill:symfony\\/polyfill-mbstring:v1.43.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:symfony\\/polyfill:symfony\\/polyfill_mbstring:v1.43.3:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/composer.lock" }
+      ]
+    },
+    {
+      "bom-ref": "c8bb62e6bded633e",
+      "type": "file",
+      "name": "/composer.lock",
+      "hashes": [
+        { "alg": "SHA-1", "content": "45c76db2142bcfda2cd1dccf5d063becb79e5589" },
+        { "alg": "SHA-256", "content": "90119439198083b4658c3b295487854c0e1a83991a2b579e3e02e1c9996e3692" }
+      ]
+    }
+  ]
+}

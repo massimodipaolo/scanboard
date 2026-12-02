@@ -6,6 +6,7 @@
  *   scanboard tool <gitleaks|semgrep|codeql> [options]               one scanner on its own, with all its options
  *   scanboard init [--skill]                                         set up the current project
  *   scanboard doctor                                                 check this machine and the project's setup
+ *   scanboard sbom [--out <folder>]                                  a CycloneDX SBOM per project (sbom-run.mts)
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -30,6 +31,9 @@ if (command === '--version' || command === '-v') {
   await import('./init.mjs');
 } else if (command === 'doctor') {
   await import('./doctor.mjs');
+} else if (command === 'sbom') {
+  process.chdir(findRoot());
+  await import('./sbom-run.mjs');
 } else {
   // the checks and the report: run.mts reads its options from process.argv itself
   process.chdir(findRoot());

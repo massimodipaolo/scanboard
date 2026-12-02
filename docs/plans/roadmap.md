@@ -223,6 +223,21 @@ osv-scanner would have lost the production split and changed the advisory source
 
 ### 7. SBOM (CycloneDX)
 
+**Status:** done in 0.6.0 (2026-12-02), as `scanboard sbom`, with syft. What the spike found:
+
+- syft reads every lockfile scanboard supports, offline, with package URLs and the licences the lockfile has. Dev
+  dependencies: it drops npm's (package-lock.json marks them) and Composer's; from pnpm-lock.yaml, yarn.lock and
+  bun.lock only the direct ones, keeping what they pull in (a sample with a dev dependency that has its own showed
+  it: scanboard's own SBOM had its 109 dev packages). So scanboard walks each node lockfile's graph from the
+  production dependencies (src/node-lock.mts); Python's dev groups go by uv's production export, Pipfile.lock's
+  default section or the non-dev requirements files. .NET it reads only from `packages.lock.json`: .NET comes from
+  `dotnet list package --include-transitive` instead. Only one cataloger runs per project
+  (`--override-default-catalogers`: `--select-catalogers` takes tags only).
+- Its subject is the scanned folder and it lists the project as its own dependency (npm, yarn 4, uv): both fixed.
+- Native tools were partial: npm and pnpm have `sbom`, yarn, bun and uv don't, Composer's is a plugin that changes
+  composer.json, .NET's CycloneDX tool needs its own restore.
+- Not done: an SBOM of the image (syft reads `docker save` archives too), SPDX output.
+
 **Only if clients ask for it.** Under the EU Cyber Resilience Act (reporting obligations apply since September 2026,
 the rest from December 2027), makers of products with digital elements sold in the EU need an SBOM for each release. Check with the clients before building this.
 

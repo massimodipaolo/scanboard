@@ -1,0 +1,467 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:80427508-7e06-430d-aa1d-eeaeb1caa802",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-02T20:48:25Z",
+    "tools": { "components": [{ "type": "application", "author": "anchore", "name": "syft", "version": "1.57.2" }] },
+    "component": { "bom-ref": "dfcd457ff0b35452", "type": "file", "name": "/src" }
+  },
+  "components": [
+    {
+      "bom-ref": "pkg:pypi/certifi@2026.11.20?package-id=b01e398dd7e5a095",
+      "type": "library",
+      "name": "certifi",
+      "version": "2026.11.20",
+      "cpe": "cpe:2.3:a:certifi:certifi:2026.11.20:*:*:*:*:python:*:*",
+      "purl": "pkg:pypi/certifi@2026.11.20",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/chardet@3.0.4?package-id=1d2e16dbd753201d",
+      "type": "library",
+      "name": "chardet",
+      "version": "3.0.4",
+      "cpe": "cpe:2.3:a:python-chardet:python-chardet:3.0.4:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/chardet@3.0.4",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-chardet:python_chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_chardet:python-chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_chardet:python_chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:chardet:python-chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:chardet:python_chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-chardet:chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_chardet:chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:chardet:chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:chardet:3.0.4:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/click@7.1.2?package-id=297224ed5abbc418",
+      "type": "library",
+      "name": "click",
+      "version": "7.1.2",
+      "cpe": "cpe:2.3:a:python-click:python-click:7.1.2:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/click@7.1.2",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-click:python_click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_click:python-click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_click:python_click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:click:python-click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:click:python_click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-click:click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_click:click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:click:click:7.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/fastapi@0.65.1?package-id=f5dd07c1a7dc5098",
+      "type": "library",
+      "name": "fastapi",
+      "version": "0.65.1",
+      "cpe": "cpe:2.3:a:python-fastapi:python-fastapi:0.65.1:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/fastapi@0.65.1",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-fastapi:python_fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_fastapi:python-fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_fastapi:python_fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:fastapi:python-fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:fastapi:python_fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-fastapi:fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_fastapi:fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:fastapi:fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:fastapi:0.65.1:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/h11@0.9.0?package-id=0c0cb5c6ea941982",
+      "type": "library",
+      "name": "h11",
+      "version": "0.9.0",
+      "cpe": "cpe:2.3:a:python-h11:python-h11:0.9.0:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/h11@0.9.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-h11:python_h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_h11:python-h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_h11:python_h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:h11:python-h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:h11:python_h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-h11:h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_h11:h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:h11:h11:0.9.0:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/httptools@0.1.2?package-id=ff2ea1597b9e4878",
+      "type": "library",
+      "name": "httptools",
+      "version": "0.1.2",
+      "cpe": "cpe:2.3:a:python-httptools:python-httptools:0.1.2:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/httptools@0.1.2",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-httptools:python_httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_httptools:python-httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_httptools:python_httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:httptools:python-httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:httptools:python_httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-httptools:httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_httptools:httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:httptools:httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:httptools:0.1.2:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/idna@2.10?package-id=0e15250848a6cc5a",
+      "type": "library",
+      "name": "idna",
+      "version": "2.10",
+      "cpe": "cpe:2.3:a:kjd:internationalized_domain_names_in_applications:2.10:*:*:*:*:python:*:*",
+      "purl": "pkg:pypi/idna@2.10",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/pydantic@1.10.27?package-id=bfa45e9cb37ff02d",
+      "type": "library",
+      "name": "pydantic",
+      "version": "1.10.27",
+      "cpe": "cpe:2.3:a:python-pydantic:python-pydantic:1.10.27:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/pydantic@1.10.27",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-pydantic:python_pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_pydantic:python-pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_pydantic:python_pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:pydantic:python-pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:pydantic:python_pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-pydantic:pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_pydantic:pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:pydantic:pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:pydantic:1.10.27:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/pyyaml@5.3?package-id=204d23c3cf5e09d2",
+      "type": "library",
+      "name": "pyyaml",
+      "version": "5.3",
+      "cpe": "cpe:2.3:a:python-pyyaml:python-pyyaml:5.3:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/pyyaml@5.3",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-pyyaml:python_pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_pyyaml:python-pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_pyyaml:python_pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-pyyaml:pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_pyyaml:pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:pyyaml:python-pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:pyyaml:python_pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:pyyaml:pyyaml:5.3:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/requests@2.25.0?package-id=b615e91f69411f1f",
+      "type": "library",
+      "name": "requests",
+      "version": "2.25.0",
+      "cpe": "cpe:2.3:a:python:requests:2.25.0:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/requests@2.25.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/shop@0.1.0?package-id=5b83de9ace59d927",
+      "type": "library",
+      "name": "shop",
+      "version": "0.1.0",
+      "cpe": "cpe:2.3:a:python-shop:python-shop:0.1.0:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/shop@0.1.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-shop:python_shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_shop:python-shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_shop:python_shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-shop:shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_shop:shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:shop:python-shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:shop:python_shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:shop:shop:0.1.0:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/starlette@0.14.2?package-id=a0cbc54aea1b0d9a",
+      "type": "library",
+      "name": "starlette",
+      "version": "0.14.2",
+      "cpe": "cpe:2.3:a:encode:starlette:0.14.2:*:*:*:*:python:*:*",
+      "purl": "pkg:pypi/starlette@0.14.2",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/typing-extensions@4.16.0?package-id=8697592fb3d58f85",
+      "type": "library",
+      "name": "typing-extensions",
+      "version": "4.16.0",
+      "cpe": "cpe:2.3:a:python-typing-extensions:python-typing-extensions:4.16.0:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/typing-extensions@4.16.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-typing-extensions:python_typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_typing_extensions:python-typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_typing_extensions:python_typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-typing-extensions:typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-typing-extensions:typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_typing_extensions:typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_typing_extensions:typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing-extensions:python-typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing-extensions:python_typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing_extensions:python-typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing_extensions:python_typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-typing:python-typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-typing:python_typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_typing:python-typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_typing:python_typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing-extensions:typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing-extensions:typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing_extensions:typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing_extensions:typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-typing:typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-typing:typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_typing:typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_typing:typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing:python-typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing:python_typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing:typing-extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:typing:typing_extensions:4.16.0:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/urllib3@1.26.20?package-id=27260c114103c82d",
+      "type": "library",
+      "name": "urllib3",
+      "version": "1.26.20",
+      "cpe": "cpe:2.3:a:python:urllib3:1.26.20:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/urllib3@1.26.20",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/uvicorn@0.11.6?package-id=73cfb971304faf15",
+      "type": "library",
+      "name": "uvicorn",
+      "version": "0.11.6",
+      "cpe": "cpe:2.3:a:python-uvicorn:python-uvicorn:0.11.6:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/uvicorn@0.11.6",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-uvicorn:python_uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_uvicorn:python-uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_uvicorn:python_uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-uvicorn:uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_uvicorn:uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:uvicorn:python-uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:uvicorn:python_uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:uvicorn:uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:uvicorn:0.11.6:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/uvloop@0.23.0?package-id=61ee298c730ba8bb",
+      "type": "library",
+      "name": "uvloop",
+      "version": "0.23.0",
+      "cpe": "cpe:2.3:a:python-uvloop:python-uvloop:0.23.0:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/uvloop@0.23.0",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-uvloop:python_uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_uvloop:python-uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_uvloop:python_uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-uvloop:uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_uvloop:uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:uvloop:python-uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:uvloop:python_uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:uvloop:uvloop:0.23.0:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:pypi/websockets@8.1?package-id=5ea69e05d55eecaf",
+      "type": "library",
+      "name": "websockets",
+      "version": "8.1",
+      "cpe": "cpe:2.3:a:python-websockets:python-websockets:8.1:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/websockets@8.1",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:package:language", "value": "python" },
+        { "name": "syft:package:type", "value": "python" },
+        { "name": "syft:package:metadataType", "value": "python-uv-lock-entry" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-websockets:python_websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_websockets:python-websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_websockets:python_websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python-websockets:websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python_websockets:websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:websockets:python-websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:websockets:python_websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python-websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:python_websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:websockets:websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:cpe23", "value": "cpe:2.3:a:python:websockets:8.1:*:*:*:*:*:*:*" },
+        { "name": "syft:location:0:path", "value": "/uv.lock" }
+      ]
+    },
+    {
+      "bom-ref": "3717ae13dd3eb744",
+      "type": "file",
+      "name": "/uv.lock",
+      "hashes": [
+        { "alg": "SHA-1", "content": "84085765cf87eabd7ce6baf9bc9b7066096b92ac" },
+        { "alg": "SHA-256", "content": "40a688d6fc70bdf4ebbb1d12fe8f0e8efbfd00559bc1fced8b77f0c636be0cf1" }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:pypi/fastapi@0.65.1?package-id=f5dd07c1a7dc5098",
+      "dependsOn": ["pkg:pypi/pydantic@1.10.27?package-id=bfa45e9cb37ff02d", "pkg:pypi/starlette@0.14.2?package-id=a0cbc54aea1b0d9a"]
+    },
+    {
+      "ref": "pkg:pypi/pydantic@1.10.27?package-id=bfa45e9cb37ff02d",
+      "dependsOn": ["pkg:pypi/typing-extensions@4.16.0?package-id=8697592fb3d58f85"]
+    },
+    {
+      "ref": "pkg:pypi/requests@2.25.0?package-id=b615e91f69411f1f",
+      "dependsOn": [
+        "pkg:pypi/certifi@2026.11.20?package-id=b01e398dd7e5a095",
+        "pkg:pypi/chardet@3.0.4?package-id=1d2e16dbd753201d",
+        "pkg:pypi/idna@2.10?package-id=0e15250848a6cc5a",
+        "pkg:pypi/urllib3@1.26.20?package-id=27260c114103c82d"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/shop@0.1.0?package-id=5b83de9ace59d927",
+      "dependsOn": [
+        "pkg:pypi/fastapi@0.65.1?package-id=f5dd07c1a7dc5098",
+        "pkg:pypi/requests@2.25.0?package-id=b615e91f69411f1f",
+        "pkg:pypi/uvicorn@0.11.6?package-id=73cfb971304faf15"
+      ]
+    },
+    {
+      "ref": "pkg:pypi/uvicorn@0.11.6?package-id=73cfb971304faf15",
+      "dependsOn": [
+        "pkg:pypi/click@7.1.2?package-id=297224ed5abbc418",
+        "pkg:pypi/h11@0.9.0?package-id=0c0cb5c6ea941982",
+        "pkg:pypi/httptools@0.1.2?package-id=ff2ea1597b9e4878",
+        "pkg:pypi/uvloop@0.23.0?package-id=61ee298c730ba8bb",
+        "pkg:pypi/websockets@8.1?package-id=5ea69e05d55eecaf"
+      ]
+    }
+  ]
+}

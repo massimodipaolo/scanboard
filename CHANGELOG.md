@@ -4,6 +4,13 @@
 
 ### Added
 
+- **`scanboard sbom`: a CycloneDX 1.6 SBOM of each project's production dependencies,** from its lockfile, in
+  `<dataDir>/sbom/` (or `--out`). Node, Python and PHP through syft, from its image pinned by digest, with only the
+  lockfile's cataloger and no network; .NET from `dotnet list package --include-transitive`, test projects left out.
+  Dev dependencies out everywhere, with what only they pull in (from the node lockfiles' graphs: syft keeps those
+  for pnpm, yarn and bun; for Python by uv's production export, Pipfile.lock's default section or the non-dev
+  requirements files). Each names the project as its subject and starts the dependency graph at its direct
+  dependencies. Checked with the CycloneDX CLI against the 1.6 schema.
 - **yarn and bun projects.** `audit` runs the package manager the lockfile belongs to: for `yarn.lock` the yarn the
   project uses (yarn 1's `yarn audit`, yarn 2 or later's `yarn npm audit --all --recursive`; corepack picks the
   version its `packageManager` names), for `bun.lock` `bun audit` (bun 1.2.15 or later). Each runs twice, all
