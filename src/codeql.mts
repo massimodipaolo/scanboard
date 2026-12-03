@@ -201,9 +201,11 @@ function sourceFingerprint(cli: string, configText: string, sources?: RegExp): {
     maxBuffer: 64 * 1024 * 1024,
   });
   if (ls.status !== 0) throw new Error(`git ls-files failed: ${ls.stderr}`);
+  // the data folder, when not git-ignored: the scan's own output (lock, database, SARIF) would change it every run
+  const data = project.dataInProject && `${project.dataInProject.replace(/\/$/, '')}/`;
   const files = ls.stdout
     .split('\0')
-    .filter((f) => f && (!sources || sources.test(f)))
+    .filter((f) => f && (!data || !f.startsWith(data)) && (!sources || sources.test(f)))
     .sort();
   const h = createHash('sha256')
     .update(`cli:${cli}:${statSync(cli, { throwIfNoEntry: false })?.mtimeMs ?? ''}\n`)

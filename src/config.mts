@@ -8,7 +8,9 @@
  * (test/config.test.ts).
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { isTestProject } from './dotnet.mjs';
 
@@ -516,6 +518,55 @@ export function scannedImage(project: Project): string {
  * place of dataDir, inside the project or outside it. Can also be set by hand, e.g. in CI.
  */
 export const DATA_DIR_ENV = 'SCANBOARD_DATA_DIR';
+
+/** A path by its real, long name (no 8.3 short names, no links); as given when it isn't there. */
+const realPath = (path: string) => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return resolve(path);
+  }
+};
+
+/**
+ * `--tmp`'s data folder: <the system's temporary folder>/scanboard/<the project's folder name>-<6 hex> (%TEMP% on
+ * Windows, $TMPDIR or /tmp elsewhere), the same at each run of a project, whatever the shell. The 6 hex digits come
+ * from the project's full path: two projects with the same folder name (two clones of `web`) get a folder each, rather
+ * than mixing their history, baseline and CodeQL databases. On Windows the path counts without its case, as the file
+ * system does. The temporary folder by its long name: %TEMP% can be an 8.3 short path (C:\Users\ABCDEF~1\…).
+ */
+export function tmpDataDir(root: string, platform: NodeJS.Platform = process.platform): string {
+  const full = realPath(root);
+  const hash = createHash('sha256')
+    .update(platform === 'win32' ? full.toLowerCase() : full)
+    .digest('hex')
+    .slice(0, 6);
+  return join(realPath(tmpdir()), 'scanboard', `${basename(full) || 'project'}-${hash}`);
+}
+
+/**
+ * SEMGREP_APP_TOKEN and where it's set: the environment, else .env.local or .env (Next.js's local files). Only that
+ * variable is read, the others stay out of this process. In a file, as dotenv reads it: `export` allowed, a quoted
+ * value kept whole (`#` included), a trailing ` # comment` dropped, an empty value as not set. The semgrep check signs
+ * in with it, doctor says where it is (never its value).
+ */
+export function semgrepToken(root: string): { value: string; source: string } | undefined {
+  if (process.env.SEMGREP_APP_TOKEN) return { value: process.env.SEMGREP_APP_TOKEN, source: 'the environment' };
+  for (const file of ['.env.local', '.env']) {
+    let text: string;
+    try {
+      text = readFileSync(join(root, file), 'utf8');
+    } catch {
+      continue;
+    }
+    // [ \t], not \s: an empty value mustn't run on into the next line
+    const raw = /^[ \t]*(?:export[ \t]+)?SEMGREP_APP_TOKEN[ \t]*=(.*)$/m.exec(text)?.[1].trim() ?? '';
+    const quoted = /^(["'])(.*?)\1(?:\s+#.*)?$/.exec(raw);
+    const value = quoted ? quoted[2] : raw.replace(/(^|\s+)#.*$/, '');
+    if (value) return { value, source: file };
+  }
+  return undefined;
+}
 
 export function loadProject(root = findRoot()): Project {
   let raw: unknown = {};

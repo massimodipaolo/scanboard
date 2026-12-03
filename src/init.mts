@@ -167,7 +167,7 @@ if (pkgText && installedHere) {
     pkg.scripts = { ...pkg.scripts, security: 'scanboard' };
     writeFileSync(
       join(root, 'package.json'),
-      `${JSON.stringify(pkg, null, indentOf(pkgText))}${eol(pkgText)}`.replace(/\n/g, eol(pkgText)),
+      `${JSON.stringify(pkg, null, indentOf(pkgText)).replace(/\n/g, eol(pkgText))}${eol(pkgText)}`,
     );
     done.push(`package.json: "security": "scanboard" (${MANAGER.script}, …)`);
   } else if (!pkg.scripts.security.includes('scanboard'))

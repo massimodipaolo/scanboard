@@ -7,20 +7,28 @@
  *   scanboard init [--skill]                                         set up the current project
  *   scanboard doctor                                                 check this machine and the project's setup
  *   scanboard sbom [--out <folder>]                                  a CycloneDX SBOM per project (sbom-run.mts)
+ *   scanboard --version | -v                                         this scanboard's version (anywhere on the line)
  *
  * `--data-dir <folder>`, anywhere on the line of every command but init: the folder for all output in place of dataDir
  * (.scanboard), relative to where scanboard starts. Outside the project, scanboard changes nothing in it: nothing to
  * git-ignore, no config needed. Taken out of the arguments here and handed on as SCANBOARD_DATA_DIR, absolute, so
  * every command and the processes they start see it. init has its own --data-dir: the dataDir of the config it writes.
+ * `--tmp`: the same, in <temporary folder>/scanboard/<project folder name>-<6 hex of its path> (config.mts tmpDataDir).
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { DATA_DIR_ENV, findRoot, scannerArgs, SCANNERS } from './config.mjs';
+import { resolve } from 'node:path';
+import { DATA_DIR_ENV, findRoot, SCANBOARD_VERSION, scannerArgs, SCANNERS, tmpDataDir } from './config.mjs';
 
 if (process.argv[2] !== 'init') {
   const args = process.argv;
+  let dataDir: string | undefined;
+  let tmp = false;
   for (let i = 2; i < args.length; i++) {
+    if (args[i] === '--tmp') {
+      tmp = true;
+      args.splice(i--, 1);
+      continue;
+    }
     const m = /^--data-dir(?:=(.*))?$/.exec(args[i]);
     if (!m) continue;
     const value = m[1] ?? args[i + 1];
@@ -28,17 +36,23 @@ if (process.argv[2] !== 'init') {
       console.error('--data-dir needs a folder: --data-dir <folder>');
       process.exit(2);
     }
-    process.env[DATA_DIR_ENV] = resolve(value); // from where scanboard started, before any chdir
+    dataDir = resolve(value); // from where scanboard started, before any chdir
     args.splice(i, m[1] === undefined ? 2 : 1);
     i--;
   }
+  if (tmp && dataDir) {
+    console.error('--tmp is a --data-dir (in the temporary folder): give one of them');
+    process.exit(2);
+  }
+  if (tmp) dataDir = tmpDataDir(findRoot());
+  if (dataDir) process.env[DATA_DIR_ENV] = dataDir;
 }
 
 const [command, ...rest] = process.argv.slice(2);
 
-if (command === '--version' || command === '-v') {
-  const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as { version: string };
-  console.log(pkg.version);
+// anywhere on the line, as -h: `scanboard audit -v`, `scanboard doctor --version` (no command uses -v otherwise)
+if (process.argv.slice(2).some((a) => a === '--version' || a === '-v')) {
+  console.log(SCANBOARD_VERSION);
 } else if (command === 'tool') {
   const [name, ...args] = rest;
   if (!SCANNERS.includes(name as (typeof SCANNERS)[number])) {

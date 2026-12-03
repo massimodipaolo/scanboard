@@ -54,6 +54,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "format": "prettier --write .",
     "verify": "pnpm typecheck && prettier --check . && pnpm test",
     "prepack": "pnpm build",
@@ -62,6 +63,7 @@
   },
   "devDependencies": {
     "@types/node": "^22",
+    "@vitest/coverage-v8": "5.1.2",
     "prettier": "3.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5",

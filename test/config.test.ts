@@ -2,9 +2,9 @@
  * scanboard.config.json (src/config.mts): defaults for a Next.js + pnpm + Docker project, every setting checked, an
  * unknown key reported (a typo must not silently fall back to a default), env files and image names derived safely.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { codeqlLanguages } from '../src/codeql-languages.mjs';
 import {
@@ -21,6 +21,8 @@ import {
   parseConfig,
   SCANBOARD_VERSION,
   schemaAdvice,
+  semgrepToken,
+  tmpDataDir,
 } from '../src/config.mjs';
 
 describe('scanboard.config.json', () => {
@@ -348,5 +350,101 @@ describe('the data folder', () => {
 
   it("--data-dir can't be the project's folder itself", () => {
     expect(() => project((root) => root)).toThrow(/project's folder itself/);
+  });
+});
+
+describe('the Semgrep token', () => {
+  /** The token of a folder holding these files, the environment's unset. */
+  const tokenOf = (files: Record<string, string>) => {
+    const root = mkdtempSync(join(tmpdir(), 'scanboard-token-'));
+    const saved = process.env.SEMGREP_APP_TOKEN;
+    delete process.env.SEMGREP_APP_TOKEN;
+    try {
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+      return semgrepToken(root);
+    } finally {
+      if (saved !== undefined) process.env.SEMGREP_APP_TOKEN = saved;
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const valueOf = (env: string) => tokenOf({ '.env': env })?.value;
+
+  it('as dotenv reads it: export, quotes, a trailing comment', () => {
+    expect(valueOf('SEMGREP_APP_TOKEN=tok-1\n')).toBe('tok-1');
+    expect(valueOf('export SEMGREP_APP_TOKEN = tok-1 # mine\r\n')).toBe('tok-1');
+    expect(valueOf('SEMGREP_APP_TOKEN="tok-1" # mine\n')).toBe('tok-1');
+    expect(valueOf("SEMGREP_APP_TOKEN='tok #1'\n")).toBe('tok #1');
+    expect(valueOf('SEMGREP_APP_TOKEN=tok#1\n')).toBe('tok#1');
+  });
+
+  it('empty is not set, and never the next line', () => {
+    expect(valueOf('SEMGREP_APP_TOKEN=\nOTHER=x\n')).toBeUndefined();
+    expect(valueOf('SEMGREP_APP_TOKEN=""\n')).toBeUndefined();
+    expect(valueOf('SEMGREP_APP_TOKEN= # later\n')).toBeUndefined();
+    expect(valueOf('# SEMGREP_APP_TOKEN=tok-1\n')).toBeUndefined();
+  });
+
+  it('the environment, else .env.local, else .env', () => {
+    expect(tokenOf({ '.env.local': 'SEMGREP_APP_TOKEN=a', '.env': 'SEMGREP_APP_TOKEN=b' })).toEqual({ value: 'a', source: '.env.local' });
+    expect(tokenOf({ '.env.local': 'SEMGREP_APP_TOKEN=', '.env': 'SEMGREP_APP_TOKEN=b' })).toEqual({ value: 'b', source: '.env' });
+    expect(tokenOf({})).toBeUndefined();
+    process.env.SEMGREP_APP_TOKEN = 'env';
+    try {
+      expect(semgrepToken(tmpdir())).toEqual({ value: 'env', source: 'the environment' });
+    } finally {
+      delete process.env.SEMGREP_APP_TOKEN;
+    }
+  });
+});
+
+describe('--tmp: the data folder in the temporary folder', () => {
+  const withTmp = <T>(tmp: string, f: () => T): T => {
+    const saved = { TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR };
+    Object.assign(process.env, { TEMP: tmp, TMP: tmp, TMPDIR: tmp });
+    try {
+      return f();
+    } finally {
+      for (const [k, v] of Object.entries(saved))
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
+  };
+
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const suffix = (dir: string) => /-([0-9a-f]{6})$/.exec(dir)?.[1];
+
+  it('<temp>/scanboard/<the project folder name>-<6 hex>, the temporary folder by its real path, the same each time', () => {
+    const tmp = realpathSync.native(mkdtempSync(join(tmpdir(), 'scanboard-tmp-')));
+    try {
+      const dir = withTmp(tmp, () => tmpDataDir(join(tmp, 'src', 'shop')));
+      expect(dir).toMatch(new RegExp(`^${escape(join(tmp, 'scanboard', 'shop-'))}[0-9a-f]{6}$`));
+      // the same project, written another way: the same folder
+      expect(withTmp(tmp, () => tmpDataDir(join(tmp, 'src', 'other', '..', 'shop')))).toBe(dir);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('two projects with the same folder name: a folder each', () => {
+    const a = tmpDataDir(join(tmpdir(), 'clients', 'acme', 'web'));
+    const b = tmpDataDir(join(tmpdir(), 'clients', 'globex', 'web'));
+    expect(basename(a)).toMatch(/^web-[0-9a-f]{6}$/);
+    expect(basename(b)).toMatch(/^web-[0-9a-f]{6}$/);
+    expect(a).not.toBe(b);
+  });
+
+  it('the path without its case on Windows, as its file system; with it elsewhere', () => {
+    const upper = join(tmpdir(), 'Clients', 'Web');
+    const lower = upper.toLowerCase();
+    expect(suffix(tmpDataDir(upper, 'win32'))).toBe(suffix(tmpDataDir(lower, 'win32')));
+    expect(suffix(tmpDataDir(upper, 'linux'))).not.toBe(suffix(tmpDataDir(lower, 'linux')));
+  });
+
+  it('a temporary folder not there yet: as given; a drive root: "project"', () => {
+    const missing = join(tmpdir(), 'scanboard-no-such-folder');
+    expect(withTmp(missing, () => tmpDataDir('/srv/api'))).toMatch(
+      new RegExp(`^${escape(join(missing, 'scanboard', 'api-'))}[0-9a-f]{6}$`),
+    );
+    expect(basename(withTmp(missing, () => tmpDataDir(resolve('/'))))).toMatch(/^project-[0-9a-f]{6}$/);
   });
 });

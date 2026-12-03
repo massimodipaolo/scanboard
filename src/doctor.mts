@@ -15,9 +15,11 @@ import {
   loadProject,
   projectDir,
   repositoryFiles,
+  SCANBOARD_VERSION,
   scannedImage,
   schemaAdvice,
   schemaUrl,
+  semgrepToken,
   SUPPRESSIONS_FILE,
   type Project,
   type ProjectSpec,
@@ -30,6 +32,8 @@ type Check = (typeof ALL_CHECKS)[number];
 type Level = 'ok' | 'note' | 'warn' | 'fail';
 const lines: { level: Level; what: string; detail: string }[] = [];
 const add = (level: Level, what: string, detail: string) => lines.push({ level, what, detail });
+// first: the version these lines are about, when doctor's output is passed on
+add('ok', 'scanboard', SCANBOARD_VERSION);
 const run = (cmd: string, args: string[], cwd?: string) => {
   const r = spawnSync(cmd, args, {
     encoding: 'utf8',
@@ -57,7 +61,7 @@ try {
 }
 if (project) {
   const data = project.dataInProject;
-  if (!data) add('ok', 'data folder', `${project.dirs.data}, outside the project (--data-dir): nothing to git-ignore`);
+  if (!data) add('ok', 'data folder', `${project.dirs.data}, outside the project (--data-dir or --tmp): nothing to git-ignore`);
   else {
     const ignored = spawnSync('git', ['check-ignore', '-q', `${data}/probe`], { cwd: root }).status === 0;
     add(
@@ -65,7 +69,7 @@ if (project) {
       'data folder',
       ignored
         ? `${data}/ is git-ignored`
-        : `${data}/ is not git-ignored: add /${data}/ to .gitignore (scanboard init does), or put it outside with --data-dir <folder>`,
+        : `${data}/ is not git-ignored: add /${data}/ to .gitignore (scanboard init does), or put it outside with --tmp or --data-dir <folder>`,
     );
   }
 
@@ -287,15 +291,7 @@ else if (uses('secrets'))
 else add('ok', 'gitleaks', `not found: not needed, secrets isn't in "checks"`);
 
 // the Semgrep token: only whether it's there, never its value
-const tokenSource = process.env.SEMGREP_APP_TOKEN
-  ? 'the environment'
-  : ['.env.local', '.env'].find((f) => {
-      try {
-        return /^\s*(?:export\s+)?SEMGREP_APP_TOKEN\s*=\s*\S/m.test(readFileSync(join(root, f), 'utf8'));
-      } catch {
-        return false;
-      }
-    });
+const tokenSource = semgrepToken(root)?.source;
 add('ok', 'semgrep token', tokenSource ? `set (in ${tokenSource})` : 'not set: optional, Semgrep runs without signing in');
 
 const cli = locateCodeql();

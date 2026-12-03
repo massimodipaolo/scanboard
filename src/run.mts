@@ -49,19 +49,7 @@ import {
   type StdioNull,
   type StdioPipe,
 } from 'node:child_process';
-import {
-  closeSync,
-  existsSync,
-  createWriteStream,
-  fstatSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-  type WriteStream,
-} from 'node:fs';
+import { existsSync, createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, type WriteStream } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import type { Readable } from 'node:stream';
 import { parseArgs } from 'node:util';
@@ -126,7 +114,7 @@ import { renderHtmlReport } from './report-html.mjs';
 import { toSarif } from './sarif.mjs';
 
 const USAGE = `Usage: scanboard [audit] [eol] [scout] [trivy] [secrets] [semgrep] [codeql] [--build] [--image <name>] [--report-only] [--open]
-                 [--fail-on <severity>] [--baseline] [--save-baseline] [--data-dir <folder>]
+                 [--fail-on <severity>] [--baseline] [--save-baseline] [--data-dir <folder> | --tmp]
 
   audit | eol | scout | trivy | secrets | semgrep | codeql
                    the checks to run (default: "checks" in scanboard.config.json, or all but trivy)
@@ -141,7 +129,11 @@ const USAGE = `Usage: scanboard [audit] [eol] [scout] [trivy] [secrets] [semgrep
   --data-dir <folder>
                    all output there, in place of dataDir (.scanboard); outside the project, nothing in it changes: no
                    init, no config, nothing to git-ignore. Every command takes it, init excepted
+  --tmp            --data-dir in the temporary folder: %TEMP%\\scanboard\\<folder>-<hash> on Windows,
+                   $TMPDIR/scanboard/<folder>-<hash> (or /tmp/…) elsewhere: the project's folder name and 6 hex digits
+                   of its full path, the same at each run
   -h, --help
+  -v, --version    scanboard's version
 
 Other commands: scanboard init · scanboard doctor · scanboard sbom · scanboard tool <gitleaks|semgrep|codeql> [options]`;
 
@@ -336,20 +328,26 @@ const unavailable = (reason: string, target: string): Outcome => ({
 });
 const withFindings = (o: Omit<Outcome, 'status'>): Outcome => ({ ...o, status: o.findings.length ? 'findings' : 'clean' });
 
-/** The file's text if it was written since `since` (ms). One open file for the age check and the read. */
-function readFresh(path: string, since: number): string | undefined {
-  let fd: number;
+/**
+ * A scanner script's results, written by this run: the ones an earlier run left are removed before it starts
+ * (`clearResults`), so one that writes none can't pass them off as its own. Not by their time: a coarse file-system clock
+ * would need a tolerance, and results a moment old would pass.
+ */
+const clearResults = (...paths: string[]) => {
+  for (const p of paths) rmSync(p, { force: true });
+};
+/** The file's text, undefined when it isn't there. */
+function readIfThere(path: string): string | undefined {
   try {
-    fd = openSync(path, 'r');
-  } catch {
-    return undefined; // missing
-  }
-  try {
-    return fstatSync(fd).mtimeMs >= since - 1000 ? readFileSync(fd, 'utf8') : undefined;
-  } finally {
-    closeSync(fd);
+    return readFileSync(path, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw e;
   }
 }
+/** Why a scanner script gave no usable exit code: it didn't start, or it failed. */
+const scriptFailed = (what: string, r: { status: number | null; err: string }) =>
+  r.status === null ? `the ${what} scan didn't start: ${tail(r.err)}` : `the ${what} scan exited with ${r.status}`;
 
 function imageState(): { ok: true; target: string } | { ok: false; reason: string } {
   if (runSync('docker', ['version', '--format', '{{.Server.Version}}']).status !== 0) return { ok: false, reason: 'Docker is not running' };
@@ -630,11 +628,11 @@ async function auditNode(p: ProjectSpec, logFile: WriteStream, many: boolean): P
     try {
       report = JSON.parse(r.out); // exits 1 when it finds something: the JSON tells
     } catch {
-      return `pnpm audit ${args.join(' ')} gave no report (exit ${r.status}): ${tail(r.err || r.out)}`;
+      return `${['pnpm audit', ...args].join(' ')} gave no report (exit ${r.status}): ${tail(r.err || r.out)}`;
     }
     // pnpm's report has advisories and metadata; anything else (npm's, an error) must never read as "clean"
     if (typeof report !== 'object' || report === null || !('metadata' in report || 'advisories' in report))
-      return `pnpm audit ${args.join(' ')} gave an unexpected report (exit ${r.status}): ${tail(r.out.slice(0, 300))}`;
+      return `${['pnpm audit', ...args].join(' ')} gave an unexpected report (exit ${r.status}): ${tail(r.out.slice(0, 300))}`;
     return report as AuditReport;
   };
   const [all, prod] = await Promise.all([parse([]), parse(['--prod'])]);
@@ -681,7 +679,7 @@ async function auditYarn(p: ProjectSpec, logFile: WriteStream, many: boolean): P
     const parse = async (args: string[]) => {
       const r = await yarn(['audit', '--json', ...args], logFile, cwd);
       const checked = yarnClassicReport(r.out);
-      return typeof checked === 'string' ? `yarn audit ${args.join(' ')}: ${checked} (exit ${r.status}): ${tail(r.err)}` : checked;
+      return typeof checked === 'string' ? `${['yarn audit', ...args].join(' ')}: ${checked} (exit ${r.status}): ${tail(r.err)}` : checked;
     };
     const all = await parse([]);
     if (typeof all === 'string') return failed(all);
@@ -704,10 +702,10 @@ async function auditYarn(p: ProjectSpec, logFile: WriteStream, many: boolean): P
         try {
           parsed = JSON.parse(r.out);
         } catch {
-          return `yarn npm audit ${args.join(' ')} gave no report (exit ${r.status}): ${tail(r.err || r.out)}`;
+          return `${['yarn npm audit', ...args].join(' ')} gave no report (exit ${r.status}): ${tail(r.err || r.out)}`;
         }
         const checked = yarnNpm6Report(parsed);
-        return typeof checked === 'string' ? `yarn npm audit ${args.join(' ')}: ${checked}` : checked;
+        return typeof checked === 'string' ? `${['yarn npm audit', ...args].join(' ')}: ${checked}` : checked;
       };
       const all = await parse([]);
       if (typeof all === 'string') return failed(all);
@@ -720,7 +718,7 @@ async function auditYarn(p: ProjectSpec, logFile: WriteStream, many: boolean): P
     const parse = async (args: string[]) => {
       const r = await audit(args);
       const checked = yarnBerryAdvisories(r.out, r.status);
-      return typeof checked === 'string' ? `yarn npm audit ${args.join(' ')}: ${checked}: ${tail(r.err || r.out)}` : checked;
+      return typeof checked === 'string' ? `${['yarn npm audit', ...args].join(' ')}: ${checked}: ${tail(r.err || r.out)}` : checked;
     };
     const all = await parse([]);
     if (typeof all === 'string') return failed(all);
@@ -768,10 +766,10 @@ async function auditBun(p: ProjectSpec, lockFile: string, logFile: WriteStream, 
     try {
       parsed = JSON.parse(r.out); // exits 1 when it finds something: the JSON tells
     } catch {
-      return `bun audit ${args.join(' ')} gave no report (exit ${r.status}): ${tail(r.err || r.out)}`;
+      return `${['bun audit', ...args].join(' ')} gave no report (exit ${r.status}): ${tail(r.err || r.out)}`;
     }
     const checked = checkBunReport(parsed);
-    return typeof checked === 'string' ? `bun audit ${args.join(' ')}: ${checked}` : bunAdvisories(checked, graph);
+    return typeof checked === 'string' ? `${['bun audit', ...args].join(' ')}: ${checked}` : bunAdvisories(checked, graph);
   };
   const [all, prod] = await Promise.all([parse([]), parse(['--prod'])]);
   if (typeof all === 'string') return failed(all);
@@ -919,11 +917,11 @@ const runTrivy: Runner = async (logFile) => {
 };
 
 const runSecrets: Runner = async (logFile) => {
-  const started = Date.now();
+  const resultsPath = join(project.dirs.gitleaks, 'results.json');
+  clearResults(resultsPath);
   const r = await script('gitleaks', ['--image', imageName], logFile);
-  if (r.status !== 0 && r.status !== 1)
-    return { status: 'error', reason: `the gitleaks scan exited with ${r.status}`, target: 'secrets', findings: [] };
-  const text = readFresh(join(project.dirs.gitleaks, 'results.json'), started);
+  if (r.status !== 0 && r.status !== 1) return { status: 'error', reason: scriptFailed('gitleaks', r), target: 'secrets', findings: [] };
+  const text = readIfThere(resultsPath);
   if (text === undefined) return { status: 'error', reason: 'gitleaks wrote no results', target: 'secrets', findings: [] };
   const results = JSON.parse(text) as GitleaksResults;
   const scanned = results.scans.map((s) => (s.skipped ? `${s.scan} (skipped: ${s.skipped})` : s.scan));
@@ -936,13 +934,13 @@ const runSecrets: Runner = async (logFile) => {
 };
 
 const runSemgrep: Runner = async (logFile) => {
-  const started = Date.now();
+  const resultsPath = join(project.dirs.semgrep, 'results.json');
+  clearResults(resultsPath);
   const r = await script('semgrep', [], logFile);
   const target = 'the sources, Semgrep registry rulesets';
   if (r.status === 2) return unavailable('Docker is not running', target);
-  if (r.status !== 0 && r.status !== 1)
-    return { status: 'error', reason: `the Semgrep scan exited with ${r.status}`, target, findings: [] };
-  const text = readFresh(join(project.dirs.semgrep, 'results.json'), started);
+  if (r.status !== 0 && r.status !== 1) return { status: 'error', reason: scriptFailed('Semgrep', r), target, findings: [] };
+  const text = readIfThere(resultsPath);
   if (text === undefined) return { status: 'error', reason: 'Semgrep wrote no results', target, findings: [] };
   const results = JSON.parse(text) as SemgrepResults;
   const notes = [
@@ -982,15 +980,15 @@ const runCodeql: Runner = async (logFile) => {
   // CodeQL has no PHP: said, not left to look like a clean scan (Semgrep's p/php covers it)
   const php = project.projects.some((p) => p.type === 'php');
   const noPhp = 'CodeQL has no PHP analysis: the php projects are covered by Semgrep (p/php)';
-  if (!languages.length) return unavailable(php ? noPhp : 'no project in a language CodeQL analyzes here', target);
-  const started = Date.now();
+  // no language only when every project is php (none at all means JavaScript)
+  if (!languages.length) return unavailable(noPhp, target);
+  const sarifOf = (l: CodeqlLanguage) => join(project.dirs.codeql, l, 'results.sarif');
+  clearResults(...languages.map(sarifOf));
   const r = await script('codeql', ['--report', 'md,html'], logFile);
-  if (r.status !== 0 && r.status !== 1) {
-    const reason = r.status === 2 ? 'CodeQL CLI missing, or another scan running (see its log)' : `the CodeQL scan exited with ${r.status}`;
-    return r.status === 2 ? unavailable(reason, target) : { status: 'error', reason, target, findings: [] };
-  }
-  const results = languages.map((l) => ({ language: l, loaded: loadFindings(join(project.dirs.codeql, l, 'results.sarif'), root) }));
-  const missing = results.filter((x) => !x.loaded || x.loaded.info.scanTime < started - 1000);
+  if (r.status === 2) return unavailable('CodeQL CLI missing, or another scan running (see its log)', target);
+  if (r.status !== 0 && r.status !== 1) return { status: 'error', reason: scriptFailed('CodeQL', r), target, findings: [] };
+  const results = languages.map((l) => ({ language: l, loaded: loadFindings(sarifOf(l), root) }));
+  const missing = results.filter((x) => !x.loaded);
   if (missing.length)
     return {
       status: 'error',
@@ -1393,8 +1391,11 @@ let baseline = readJson<Baseline>(baselinePath);
 if (opts['save-baseline']) {
   const at = { savedAt: new Date().toISOString(), commit, dirty };
   const r = saveBaseline(baseline, report.results, at);
-  baseline = r.baseline;
-  writeFileSync(baselinePath, JSON.stringify(baseline, null, 2));
+  // nothing complete to accept: no file, or a later --baseline would read an empty one as a real baseline
+  if (r.saved.length) {
+    baseline = r.baseline;
+    writeFileSync(baselinePath, JSON.stringify(baseline, null, 2));
+  }
   console.log(
     r.saved.length
       ? `\nBaseline saved (${rel(baselinePath)}): the current findings of ${r.saved.join(', ')} are accepted; --baseline counts only others.`

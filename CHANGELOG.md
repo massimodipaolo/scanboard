@@ -19,6 +19,12 @@
   project nothing needs git-ignoring, and with no `init` (every setting has a default) a scan changes nothing in the
   project: `doctor` says so in place of the git-ignore check, and the tree secret scan and CodeQL have no data folder
   to skip. Inside the project it works as `dataDir` does. Without it, nothing changes.
+- **`--tmp`: the same, in the temporary folder,** without a path to type: `scanboard/<project folder name>-<6 hex>`
+  in `%TEMP%` on Windows, `$TMPDIR` or `/tmp` elsewhere, written the same in every shell (`scanboard doctor --tmp`,
+  `scanboard --tmp --open`). The project folder is the repository's root, so a run from a subfolder uses the same one;
+  the 6 hex digits come from its full path, so two projects with the same folder name don't share one.
+- **`--version` (`-v`) anywhere on the line,** not only first (`scanboard audit -v`), and in the help and the README;
+  `doctor`'s first line is scanboard's own version, for output passed on.
 
 ### Changed
 
@@ -49,6 +55,23 @@
   express to 6.7.3". Each result's own package, range, fixed version and score now come from its message; copies of
   the same package are merged into one finding, their paths in its details. A finding whose package was named right
   keeps its ID; the others get the ID of their own package.
+- **The working-tree secret scan skips its folders on Windows too.** The patterns for the data folder, and for
+  `vendor/`, `bin/` and `obj/` under php and dotnet projects in subfolders, matched only a `/` after the folder: with
+  gitleaks' backslash paths those folders were scanned after all.
+- **The Semgrep token is read as dotenv reads it, and `doctor` agrees with the check.** A quoted value followed by a
+  comment (`SEMGREP_APP_TOKEN="…" # mine`) kept its quotes, a `#` inside quotes cut the value, and an empty
+  `SEMGREP_APP_TOKEN=` took the next line as the token; `doctor` counted an empty or quoted-empty value as set.
+- **CodeQL reuses the JavaScript database when the data folder isn't git-ignored.** Its own output (the lock, the
+  database, the SARIF) counted among the sources, so every run found them changed and rebuilt.
+- **Semgrep exiting without results is a failure (exit 3),** not a crash that read as findings (exit 1).
+- **`--save-baseline` with no complete result writes no baseline,** where it wrote an empty one that a later
+  `--baseline` took as real ("not in the baseline of …" in place of "No baseline yet").
+- **A scanner's results are this run's, whatever the clock.** The secret scan, Semgrep and CodeQL took a results
+  file written up to a second before they started as their own: one left by a run that had just ended passed for
+  the new one's when that wrote none. Their old results are now removed before the scan starts. A scanner that can't
+  be started says so ("didn't start: …"), not "exited with null".
+- **`init` keeps a CRLF `package.json` CRLF,** where adding the script ended it in `\r\r\n`; the secret scan says "no
+  env file" rather than an empty list, and "? commits" outside a repository.
 
 ## 0.6.0
 

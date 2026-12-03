@@ -18,11 +18,11 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createSteps, fmt } from './cli-steps.mjs';
-import { loadProjectOrExit } from './config.mjs';
+import { loadProjectOrExit, semgrepToken } from './config.mjs';
 import type { SemgrepResults } from './findings.mjs';
 
 const project = loadProjectOrExit();
@@ -59,28 +59,8 @@ const { root } = project;
 const out = project.dirs.semgrep;
 const { log, step, elapsed } = createSteps(3);
 
-/**
- * SEMGREP_APP_TOKEN from the environment, else from .env.local or .env (Next.js's local files): only that variable is
- * read, the others stay out of this process.
- */
-function token(): string | undefined {
-  if (process.env.SEMGREP_APP_TOKEN) return process.env.SEMGREP_APP_TOKEN;
-  for (const file of ['.env.local', '.env']) {
-    let text: string;
-    try {
-      text = readFileSync(join(root, file), 'utf8');
-    } catch {
-      continue;
-    }
-    const m = /^\s*(?:export\s+)?SEMGREP_APP_TOKEN\s*=\s*(.*)$/m.exec(text);
-    const v = m?.[1]
-      .trim()
-      .replace(/^(["'])(.*)\1$/, '$2')
-      .replace(/\s+#.*$/, '');
-    if (v) return v;
-  }
-  return undefined;
-}
+/** SEMGREP_APP_TOKEN from the environment, else from .env.local or .env (config.mts semgrepToken). */
+const token = (): string | undefined => semgrepToken(root)?.value;
 
 // ---------- Semgrep's JSON (the fields used here)
 
@@ -227,6 +207,11 @@ step('Scan', () => {
   const r = spawnSync('docker', dockerArgs, { cwd: root, env, stdio: ['ignore', 'ignore', 'inherit'] });
   if (r.status !== 0) {
     log(`✖ semgrep exited with ${r.status ?? r.signal ?? r.error?.message} after ${fmt(elapsed())}`);
+    process.exit(3);
+  }
+  // exit 1 would read as findings
+  if (!existsSync(rawPath)) {
+    log(`✖ semgrep wrote no ${rawPath}`);
     process.exit(3);
   }
 });

@@ -149,7 +149,7 @@ const folderPattern = (rel: string) =>
     .split('/')
     .filter(Boolean)
     .map(escapeRegex)
-    .join(String.raw`[\\/]`)}[\\/]`;
+    .join(String.raw`[\\/]`)}${String.raw`[\\/]`}`;
 
 // paths as gitleaks reports them: relative to the scanned directory, `!` between an archive and a file inside it
 const NODE_MODULES: Allowlist = {
@@ -343,7 +343,7 @@ function runScan(scan: Scan, own: OwnSecret[]): ScanResult {
 
   if (scan === 'history') {
     const commits = spawnSync('git', ['rev-list', '--all', '--count'], { cwd: root, encoding: 'utf8' }).stdout?.trim();
-    const target = `${commits ?? '?'} commits on every branch and tag`;
+    const target = `${commits || '?'} commits on every branch and tag`;
     log(`  ${target}`);
     return done({ target, leaks: gitleaks(scan, ['git', '--log-opts=--all', '.'], config), report });
   }
@@ -413,7 +413,7 @@ function renderMarkdown(results: ScanResult[], own: OwnSecret[], meta: { gitleak
   md.push(
     own.length
       ? `- **Own secrets searched** (names only, values never shown): ${own.map((s) => `${code(s.name)} (${mdEscape(s.source)})`).join(', ')}`
-      : `- **Own secrets searched:** none, no secret values in ${ENV_FILES.map(code).join(' / ')}`,
+      : `- **Own secrets searched:** none, ${ENV_FILES.length ? `no secret values in ${ENV_FILES.map(code).join(' / ')}` : 'no env file'}`,
   );
 
   md.push('', '## Summary', '');
@@ -484,7 +484,7 @@ const own = ownSecrets();
 log(
   own.length
     ? `  also searching for ${own.length} own secret value(s): ${own.map((s) => `${s.name} (${s.source})`).join(', ')}`
-    : `  no secret values in ${ENV_FILES.join(' / ')}: default rules only`,
+    : `  ${ENV_FILES.length ? `no secret values in ${ENV_FILES.join(' / ')}` : 'no env file'}: default rules only`,
 );
 
 const results = scans.map((scan) => step(`Scan ${scan}`, () => runScan(scan, own)));

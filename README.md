@@ -100,28 +100,34 @@ scanboard tool codeql …       # one scanner on its own, with its options (--he
 scanboard tool codeql --language python   # one CodeQL language: javascript, python, csharp
 scanboard init [--plugin | --skill]
 scanboard doctor
+scanboard --version           # or -v
 scanboard sbom [--out <folder>]   # a CycloneDX SBOM of each project's production dependencies (see SBOM)
-scanboard --data-dir <folder> …   # all output there (every command but init): outside, the project stays untouched
+scanboard --tmp …                 # all output in the temporary folder (every command but init): the project untouched
+scanboard --data-dir <folder> …   # all output in that folder instead
 ```
 
 **Scanning a project without changing it:** no `init` is needed, as every setting has a default and the projects are
 detected. What a run writes goes in the data folder, `.scanboard/` in the project, which must be git-ignored (Semgrep
-reads the files git sees). `--data-dir` puts it anywhere else instead, relative to where you are: outside the project
-there's nothing to ignore, and the project is left exactly as it was.
+reads the files git sees). `--tmp` puts it in the system's temporary folder instead: outside the project there's
+nothing to ignore, and the project is left exactly as it was.
 
-```bat
-cd C:\src\some-project
-scanboard doctor --data-dir %TEMP%\scanboard\some-project
-scanboard --data-dir %TEMP%\scanboard\some-project --open
+```sh
+cd some-project
+scanboard doctor --tmp
+scanboard --tmp --open
 ```
 
-In PowerShell `$env:TEMP\scanboard\some-project`, on macOS and Linux `/tmp/scanboard/some-project`. One folder per
-project, and the same one at each run: it also keeps what the next run compares with (new and fixed since, the
-baseline) and the CodeQL databases. A temporary folder can be cleared, and with it that history: a project you scan
-often keeps it in a folder that lasts.
+The same in cmd, PowerShell and bash. The folder is `scanboard/<project folder name>-<6 hex>` in the temporary
+folder, e.g. `%TEMP%\scanboard\some-project-3f9a2c` on Windows, `$TMPDIR/scanboard/some-project-3f9a2c` (or `/tmp/…`)
+on macOS and Linux. The project folder is the repository's root, from a subfolder too, and the 6 hex digits come from
+its full path: two projects with the same folder name (two clones of `web`) get a folder each. `doctor` shows it. It's
+the same one at each run: it keeps what the next run compares with (new and fixed since, the baseline) and the CodeQL
+databases; moving or renaming the project starts a new one. A temporary folder can be cleared, and with it that
+history: a project you scan often keeps it in a folder that lasts, given with `--data-dir <folder>` (relative to where
+you are).
 
-Every command takes it but `init`, whose `--data-dir` sets `dataDir` in the config it writes; `SCANBOARD_DATA_DIR`
-does the same from the environment (CI). The scanboard-fix skill looks for findings in `dataDir`: point it to the
+Every command takes `--tmp` and `--data-dir` but `init`, whose `--data-dir` sets `dataDir` in the config it writes;
+`SCANBOARD_DATA_DIR` does the same from the environment (CI). The scanboard-fix skill looks for findings in `dataDir`: point it to the
 folder you used. `--build` still tags an image after the folder (`<folder>:latest`): the one thing outside the data
 folder a run can leave.
 
@@ -500,6 +506,7 @@ GitHub.com. It's licensed per user. For client, company or private code without 
 ```bash
 pnpm install
 pnpm verify                        # typecheck, Prettier, tests
+pnpm test:coverage                 # the tests with V8 coverage: summary here, coverage/index.html, coverage/lcov.info
 pnpm dev doctor                    # the CLI from source, on this repository (pnpm dev <check> …)
 pnpm scan                          # the same, then the report in the browser
 pnpm build                         # dist/
