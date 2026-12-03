@@ -56,14 +56,18 @@ try {
   add('fail', 'config', (e as Error).message);
 }
 if (project) {
-  const ignored = spawnSync('git', ['check-ignore', '-q', `${project.config.dataDir}/probe`], { cwd: root }).status === 0;
-  add(
-    ignored ? 'ok' : 'fail',
-    'data folder',
-    ignored
-      ? `${project.config.dataDir}/ is git-ignored`
-      : `${project.config.dataDir}/ is not git-ignored: add /${project.config.dataDir}/ to .gitignore (scanboard init does)`,
-  );
+  const data = project.dataInProject;
+  if (!data) add('ok', 'data folder', `${project.dirs.data}, outside the project (--data-dir): nothing to git-ignore`);
+  else {
+    const ignored = spawnSync('git', ['check-ignore', '-q', `${data}/probe`], { cwd: root }).status === 0;
+    add(
+      ignored ? 'ok' : 'fail',
+      'data folder',
+      ignored
+        ? `${data}/ is git-ignored`
+        : `${data}/ is not git-ignored: add /${data}/ to .gitignore (scanboard init does), or put it outside with --data-dir <folder>`,
+    );
+  }
 
   // the projects: from the config, or detected; a configured list that no longer matches the repository is a warning
   const name = (p: ProjectSpec) => `${p.type} ${p.path}`;

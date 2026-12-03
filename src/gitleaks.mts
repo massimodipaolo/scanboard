@@ -237,8 +237,12 @@ const ALLOWLISTS: Record<Scan, Allowlist[]> = {
     // the project's own, from scanboard.config.json (gitleaks.allowlists)
     ...project.config.gitleaks.allowlists,
     // reports, the image export, CodeQL's databases (copies of the sources): all derived from what is scanned at its
-    // source, so a secret there is reported where it really is, not again at a meaningless place
-    { description: "scanboard's own output: reports, the image export, CodeQL databases", paths: [folderPattern(project.config.dataDir)] },
+    // source, so a secret there is reported where it really is, not again at a meaningless place. Outside the project
+    // (--data-dir), the tree scan doesn't reach it: nothing to skip
+    {
+      description: "scanboard's own output: reports, the image export, CodeQL databases",
+      paths: project.dataInProject ? [folderPattern(project.dataInProject)] : [],
+    },
     NODE_MODULES,
     NEXT_KEYS,
     NEXT_CACHES,

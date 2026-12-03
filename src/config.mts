@@ -9,7 +9,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, posix, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { isTestProject } from './dotnet.mjs';
 
 export const CONFIG_FILE = 'scanboard.config.json';
@@ -454,6 +454,11 @@ export interface Project {
   projectsFrom: 'config' | 'detected';
   /** absolute paths of each scanner's output folder */
   dirs: { data: string; security: string; codeql: string; gitleaks: string; semgrep: string };
+  /**
+   * The data folder's path in the project (forward slashes), which the scans then skip and git must ignore: dataDir,
+   * or where --data-dir put it. Undefined when --data-dir put it outside the project: nothing in the project changes.
+   */
+  dataInProject?: string;
   /** image.name, or <folder>:latest: what --build tags. The image to scan is scannedImage's */
   imageName: string;
   suppressionsFile: string;
@@ -506,6 +511,12 @@ export function scannedImage(project: Project): string {
   return !exists(project.imageName) && exists(legacy) ? legacy : project.imageName;
 }
 
+/**
+ * The data folder `--data-dir` chose (cli.mts sets it, absolute, for the command and every process it starts): there in
+ * place of dataDir, inside the project or outside it. Can also be set by hand, e.g. in CI.
+ */
+export const DATA_DIR_ENV = 'SCANBOARD_DATA_DIR';
+
 export function loadProject(root = findRoot()): Project {
   let raw: unknown = {};
   const file = join(root, CONFIG_FILE);
@@ -528,7 +539,10 @@ export function loadProject(root = findRoot()): Project {
   for (const k of ['app', 'scripts', 'tests'] as const) if (set.areas?.[k] === undefined) config.areas[k] = computed.areas[k];
   if (set.codeql?.pathsIgnore === undefined) config.codeql.pathsIgnore = computed.pathsIgnore;
   if (set.semgrep?.configs === undefined) config.semgrep.configs = computed.semgrepConfigs;
-  const data = join(root, config.dataDir);
+  const fromFlag = process.env[DATA_DIR_ENV];
+  const data = fromFlag ? resolve(fromFlag) : join(root, config.dataDir);
+  const inProject = relative(root, data);
+  if (!inProject) throw new Error(`--data-dir can't be the project's folder itself: choose a folder for scanboard's output alone`);
   return {
     root,
     config,
@@ -541,6 +555,7 @@ export function loadProject(root = findRoot()): Project {
       gitleaks: join(data, 'gitleaks'),
       semgrep: join(data, 'semgrep'),
     },
+    dataInProject: inProject.startsWith('..') || isAbsolute(inProject) ? undefined : inProject.replace(/\\/g, '/'),
     imageName: config.image.name ?? defaultImageName(root),
     suppressionsFile: join(root, SUPPRESSIONS_FILE),
   };

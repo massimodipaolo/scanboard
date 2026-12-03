@@ -7,11 +7,32 @@
  *   scanboard init [--skill]                                         set up the current project
  *   scanboard doctor                                                 check this machine and the project's setup
  *   scanboard sbom [--out <folder>]                                  a CycloneDX SBOM per project (sbom-run.mts)
+ *
+ * `--data-dir <folder>`, anywhere on the line of every command but init: the folder for all output in place of dataDir
+ * (.scanboard), relative to where scanboard starts. Outside the project, scanboard changes nothing in it: nothing to
+ * git-ignore, no config needed. Taken out of the arguments here and handed on as SCANBOARD_DATA_DIR, absolute, so
+ * every command and the processes they start see it. init has its own --data-dir: the dataDir of the config it writes.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { findRoot, scannerArgs, SCANNERS } from './config.mjs';
+import { join, resolve } from 'node:path';
+import { DATA_DIR_ENV, findRoot, scannerArgs, SCANNERS } from './config.mjs';
+
+if (process.argv[2] !== 'init') {
+  const args = process.argv;
+  for (let i = 2; i < args.length; i++) {
+    const m = /^--data-dir(?:=(.*))?$/.exec(args[i]);
+    if (!m) continue;
+    const value = m[1] ?? args[i + 1];
+    if (!value || (m[1] === undefined && value.startsWith('-'))) {
+      console.error('--data-dir needs a folder: --data-dir <folder>');
+      process.exit(2);
+    }
+    process.env[DATA_DIR_ENV] = resolve(value); // from where scanboard started, before any chdir
+    args.splice(i, m[1] === undefined ? 2 : 1);
+    i--;
+  }
+}
 
 const [command, ...rest] = process.argv.slice(2);
 

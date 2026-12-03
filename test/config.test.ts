@@ -2,9 +2,13 @@
  * scanboard.config.json (src/config.mts): defaults for a Next.js + pnpm + Docker project, every setting checked, an
  * unknown key reported (a typo must not silently fall back to a default), env files and image names derived safely.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { codeqlLanguages } from '../src/codeql-languages.mjs';
 import {
+  DATA_DIR_ENV,
   DEFAULTS,
   defaultImageName,
   defaultsFor,
@@ -12,6 +16,7 @@ import {
   envFilesOf,
   globToRegex,
   legacyImageName,
+  loadProject,
   normalizePath,
   parseConfig,
   SCANBOARD_VERSION,
@@ -303,5 +308,45 @@ describe('CodeQL languages', () => {
       ]),
     ).toEqual(['javascript', 'python']);
     expect(codeqlLanguages([{ type: 'dotnet', path: 'Api.slnx' }])).toEqual(['csharp']);
+  });
+});
+
+describe('the data folder', () => {
+  const project = (env?: (root: string) => string) => {
+    const root = mkdtempSync(join(tmpdir(), 'scanboard-data-'));
+    const before = process.env[DATA_DIR_ENV];
+    if (env) process.env[DATA_DIR_ENV] = env(root);
+    else delete process.env[DATA_DIR_ENV];
+    try {
+      return { root, p: loadProject(root) };
+    } finally {
+      if (before === undefined) delete process.env[DATA_DIR_ENV];
+      else process.env[DATA_DIR_ENV] = before;
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  it('without --data-dir: dataDir in the project, as before', () => {
+    const { root, p } = project();
+    expect(p.dirs.data).toBe(join(root, '.scanboard'));
+    expect(p.dirs.security).toBe(join(root, '.scanboard', 'security'));
+    expect(p.dataInProject).toBe('.scanboard');
+  });
+
+  it('--data-dir outside the project: all output there, nothing in the project to skip or ignore', () => {
+    const out = join(tmpdir(), 'scanboard-out-elsewhere');
+    const { p } = project(() => out);
+    expect(p.dirs.data).toBe(out);
+    expect(p.dirs.gitleaks).toBe(join(out, 'gitleaks'));
+    expect(p.dataInProject).toBeUndefined();
+  });
+
+  it('--data-dir inside the project: that folder, skipped and git-ignored like dataDir', () => {
+    const { p } = project((root) => join(root, 'build', 'scans'));
+    expect(p.dataInProject).toBe('build/scans');
+  });
+
+  it("--data-dir can't be the project's folder itself", () => {
+    expect(() => project((root) => root)).toThrow(/project's folder itself/);
   });
 });

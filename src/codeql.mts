@@ -274,8 +274,8 @@ if (reportOnly) {
     for (const f of old) rmSync(f, { recursive: true, force: true });
   }
 
-  // what the extractors skip: codeql.pathsIgnore (dependencies, build output, …) and the data folder
-  const ignored = [...new Set([...project.config.codeql.pathsIgnore, project.config.dataDir])];
+  // what the extractors skip: codeql.pathsIgnore (dependencies, build output, …) and the data folder, when it's inside
+  const ignored = [...new Set([...project.config.codeql.pathsIgnore, ...(project.dataInProject ? [project.dataInProject] : [])])];
   const configText = ['paths-ignore:', ...ignored.map((p) => `  - ${JSON.stringify(p)}`), ''].join('\n');
   writeFileSync(config, configText);
 

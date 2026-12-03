@@ -126,7 +126,7 @@ import { renderHtmlReport } from './report-html.mjs';
 import { toSarif } from './sarif.mjs';
 
 const USAGE = `Usage: scanboard [audit] [eol] [scout] [trivy] [secrets] [semgrep] [codeql] [--build] [--image <name>] [--report-only] [--open]
-                 [--fail-on <severity>] [--baseline] [--save-baseline]
+                 [--fail-on <severity>] [--baseline] [--save-baseline] [--data-dir <folder>]
 
   audit | eol | scout | trivy | secrets | semgrep | codeql
                    the checks to run (default: "checks" in scanboard.config.json, or all but trivy)
@@ -138,6 +138,9 @@ const USAGE = `Usage: scanboard [audit] [eol] [scout] [trivy] [secrets] [semgrep
   --fail-on <sev>  exit 1 only for open findings of this severity or above: critical, high, medium, low, note (default)
   --baseline       exit 1 only for open findings not in the baseline (a pre-push hook: the backlog doesn't block)
   --save-baseline  accept the current findings as the baseline, at the end (with --report-only: from the last results)
+  --data-dir <folder>
+                   all output there, in place of dataDir (.scanboard); outside the project, nothing in it changes: no
+                   init, no config, nothing to git-ignore. Every command takes it, init excepted
   -h, --help
 
 Other commands: scanboard init · scanboard doctor · scanboard sbom · scanboard tool <gitleaks|semgrep|codeql> [options]`;

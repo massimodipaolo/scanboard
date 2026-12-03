@@ -14,6 +14,11 @@
   notes a pinned unpkg URL left from an `init` run before the dev dependency was added, a pin to another version
   when scanboard isn't installed there, and a missing `$schema`, each with the line to use. A note: it doesn't change
   the exit code. A `$schema` scanboard didn't write is left alone.
+- **`--data-dir <folder>`: all output anywhere, the project untouched.** Every command but `init` takes it, anywhere
+  on the line, relative to where scanboard starts; `SCANBOARD_DATA_DIR` sets it from the environment. Outside the
+  project nothing needs git-ignoring, and with no `init` (every setting has a default) a scan changes nothing in the
+  project: `doctor` says so in place of the git-ignore check, and the tree secret scan and CodeQL have no data folder
+  to skip. Inside the project it works as `dataDir` does. Without it, nothing changes.
 
 ### Changed
 
