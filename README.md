@@ -46,9 +46,9 @@ dev dependencies, and never shipped if the image keeps only production dependenc
 machine, through npx, pinned to a version:
 
 ```bash
-npx -y @websolutespa/scanboard@0.6.0 init     # the VS Code entries it writes use this same command
-npx -y @websolutespa/scanboard@0.6.0 doctor
-npx -y @websolutespa/scanboard@0.6.0          # every check, one report
+npx -y @websolutespa/scanboard@0.7.0 init     # the VS Code entries it writes use this same command
+npx -y @websolutespa/scanboard@0.7.0 doctor
+npx -y @websolutespa/scanboard@0.7.0          # every check, one report
 ```
 
 `@latest` works for a quick try. Pinning keeps everyone on the same version and runs a new release only when you
