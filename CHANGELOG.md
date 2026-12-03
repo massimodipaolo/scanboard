@@ -23,6 +23,9 @@
   in `%TEMP%` on Windows, `$TMPDIR` or `/tmp` elsewhere, written the same in every shell (`scanboard doctor --tmp`,
   `scanboard --tmp --open`). The project folder is the repository's root, so a run from a subfolder uses the same one;
   the 6 hex digits come from its full path, so two projects with the same folder name don't share one.
+- **An icon:** websolute's cyan disc with a shield holding a board's bars. The HTML report shows it as its favicon
+  (inline: the report's CSP now allows `data:` images, nothing from the network); the README opens with it, and
+  `docs/social-preview.png` is the repository's GitHub social preview.
 - **`--version` (`-v`) anywhere on the line,** not only first (`scanboard audit -v`), and in the help and the README;
   `doctor`'s first line is scanboard's own version, for output passed on.
 

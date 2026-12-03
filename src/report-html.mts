@@ -12,6 +12,7 @@
  * Kept free of side effects so it can be tested (test/report-html.test.ts).
  */
 import { createHash } from 'node:crypto';
+import { ICON_DATA_URL } from './icon.mjs';
 import {
   changesLine,
   CHECK_LABEL,
@@ -350,7 +351,8 @@ export function renderHtmlReport(
     }`;
 
   const sha = (s: string) => `'sha256-${createHash('sha256').update(s).digest('base64')}'`;
-  const csp = `default-src 'none'; style-src ${sha(STYLE)}; script-src ${sha(SCRIPT)}; img-src 'none'; base-uri 'none'; form-action 'none'`;
+  // img-src data: for the favicon, inline (the report is one file): a data: image runs no script
+  const csp = `default-src 'none'; style-src ${sha(STYLE)}; script-src ${sha(SCRIPT)}; img-src data:; base-uri 'none'; form-action 'none'`;
   return `<!doctype html>
 <html lang="en"${running.length ? ' data-running="true"' : ''}>
 <head>
@@ -358,6 +360,7 @@ export function renderHtmlReport(
 <meta http-equiv="Content-Security-Policy" content="${esc(csp)}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Security report</title>
+<link rel="icon" type="image/svg+xml" href="${ICON_DATA_URL}">
 <style>${STYLE}</style>
 </head>
 <body>

@@ -1,0 +1,70 @@
+<!doctype html>
+<!--
+  GitHub's social preview (Settings > General > Social preview), 1280×640: rendered to social-preview.png with
+    chrome --headless=new --hide-scrollbars --window-size=1280,640 --screenshot=docs/social-preview.png docs/social-preview.html
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>scanboard</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 1280px;
+        height: 640px;
+        overflow: hidden;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        gap: 72px;
+        padding: 0 110px;
+        box-sizing: border-box;
+        background: #fff;
+        color: #1f2328;
+        font-family:
+          'Segoe UI',
+          system-ui,
+          -apple-system,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+        border-bottom: 18px solid #01c0f6;
+      }
+      img {
+        width: 300px;
+        height: 300px;
+        flex: none;
+      }
+      h1 {
+        margin: 0 0 18px;
+        font-size: 104px;
+        font-weight: 700;
+        letter-spacing: -2px;
+        line-height: 1;
+      }
+      p {
+        margin: 0;
+        font-size: 34px;
+        line-height: 1.3;
+        color: #424a53;
+      }
+      .checks {
+        margin-top: 30px;
+        font-size: 25px;
+        color: #01a0cf;
+        font-weight: 600;
+        letter-spacing: 0.3px;
+      }
+    </style>
+  </head>
+  <body>
+    <img src="icon.svg" alt="" />
+    <div>
+      <h1>scanboard</h1>
+      <p>On-demand security checks in parallel, one board of every open finding, each with its fix.</p>
+      <div class="checks">audit · eol · scout · trivy · secrets · semgrep · codeql</div>
+    </div>
+  </body>
+</html>

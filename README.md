@@ -1,4 +1,4 @@
-# scanboard
+# <img src="docs/icon.svg" alt="" width="44" align="top"> scanboard
 
 [![npm](https://img.shields.io/npm/v/@websolutespa/scanboard)](https://www.npmjs.com/package/@websolutespa/scanboard)
 [![Socket](https://badge.socket.dev/npm/package/@websolutespa/scanboard)](https://socket.dev/npm/package/@websolutespa/scanboard)
@@ -540,6 +540,11 @@ pnpm add -g @websolutespa/scanboard           # back to the published one
 
 Finding IDs are a public API (suppressions refer to them): a change to how one is computed is a major version. A test
 pins the IDs each converter computes.
+
+**The icon** is websolute's cyan disc with a shield holding a board's bars: `src/icon.mts` (the report's favicon,
+inline), `docs/icon.svg` its copy (a test keeps them the same). `docs/social-preview.png` is the repository's GitHub
+social preview (Settings > General > Social preview), rendered from `docs/social-preview.html` with the command in its
+first lines.
 
 **CI** (`.github/workflows/verify.yml`): every push to `main` runs `pnpm verify` on Linux, Windows and macOS, on Node 22
 and the current release, and `pnpm e2e:audit` on Linux and Windows. **Releases** are published by

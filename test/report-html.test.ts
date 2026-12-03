@@ -4,8 +4,11 @@
  * report.md.
  */
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CheckResult, SecurityFinding, SuppressionCheck } from '../src/findings.mjs';
+import { ICON_SVG } from '../src/icon.mjs';
 import { editorHref, renderHtmlReport } from '../src/report-html.mjs';
 
 const f = (o: Partial<SecurityFinding>): SecurityFinding => ({
@@ -68,7 +71,19 @@ describe('report.html', () => {
     expect(csp).toContain(`style-src ${sha(ownBlock(page, 'style').inner)};`);
     expect(csp).toContain(`script-src ${sha(ownBlock(page, 'script').inner)};`);
     expect(csp).toMatch(/^default-src 'none';/);
+    // images: only data: ones (the favicon, inline), never from the network
+    expect(csp).toContain(' img-src data:;');
     expect(page).not.toMatch(/(src|href)="https?:/); // no remote style, script or font
+  });
+
+  it("the favicon: scanboard's icon, inline", () => {
+    const page = renderHtmlReport(result([]), none, ctx);
+    const href = /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml;base64,([^"]+)">/.exec(page)?.[1];
+    expect(Buffer.from(href!, 'base64').toString()).toBe(ICON_SVG);
+  });
+
+  it('docs/icon.svg: the same icon as src/icon.mts', () => {
+    expect(readFileSync(join(import.meta.dirname, '..', 'docs', 'icon.svg'), 'utf8')).toBe(ICON_SVG);
   });
 
   it('links: files open in VS Code at the line, advisories only over http(s), tool reports relative', () => {
