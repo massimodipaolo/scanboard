@@ -80,16 +80,29 @@
       "additionalProperties": false,
       "properties": {
         "allowlists": {
-          "description": "Extra paths the working-tree secret scan skips: content that is not yours (third-party datasets, generated copies). Say why in the description.",
+          "description": "Extra paths the working-tree and image secret scans skip: content that is not yours (third-party datasets, generated copies), or a false positive in build output. Say why in the description.",
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["description", "paths"],
+            "required": ["description"],
+            "anyOf": [{ "required": ["paths"] }, { "required": ["files"] }],
             "properties": {
               "description": { "type": "string" },
               "paths": {
-                "description": "Regular expressions on paths as gitleaks reports them (either slash).",
+                "description": "Regular expressions on paths as gitleaks reports them (either slash; in the image, <dataDir>/gitleaks/image.tar!<path in the image>).",
+                "type": "array",
+                "items": { "type": "string" },
+                "minItems": 1
+              },
+              "files": {
+                "description": "Globs: * within a name, ** across folders, every other character literal. Matched from any folder, inside the image too; a folder covers what's in it.",
+                "type": "array",
+                "items": { "type": "string" },
+                "minItems": 1
+              },
+              "rules": {
+                "description": "gitleaks rule IDs (e.g. generic-api-key): only these are skipped there. Default: every rule, own secrets included.",
                 "type": "array",
                 "items": { "type": "string" },
                 "minItems": 1

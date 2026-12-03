@@ -10,6 +10,7 @@ import {
   defaultsFor,
   detectProjects,
   envFilesOf,
+  globToRegex,
   legacyImageName,
   normalizePath,
   parseConfig,
@@ -96,6 +97,37 @@ describe('scanboard.config.json', () => {
     expect(defaultImageName('/home/me/ollama-bench')).toBe('ollama-bench:latest');
     expect(defaultImageName('/x/.hidden')).toBe('hidden:latest');
     expect(legacyImageName('/home/me/ollama-bench')).toBe('ollama-bench:local'); // what --build tagged before 0.7
+  });
+
+  it('gitleaks allowlists: globs and rules besides regexes; one of paths or files required', () => {
+    const c = parseConfig({
+      gitleaks: {
+        allowlists: [{ description: 'Lexical', files: ['.next/server/chunks/[root-of-the-server]__*'], rules: ['generic-api-key'] }],
+      },
+    });
+    expect(c.gitleaks.allowlists).toEqual([
+      { description: 'Lexical', paths: [], files: ['.next/server/chunks/[root-of-the-server]__*'], rules: ['generic-api-key'] },
+    ]);
+    expect(() => parseConfig({ gitleaks: { allowlists: [{ description: 'nothing', rules: ['x'] }] } })).toThrow(/"files"/);
+    expect(() => parseConfig({ gitleaks: { allowlists: [{ description: 'empty', files: [] }] } })).toThrow(/"files"/);
+  });
+
+  it('allowlist globs: literal but for * and **, from any folder, the tree and inside the image', () => {
+    const matches = (glob: string, path: string) => new RegExp(globToRegex(glob)).test(path);
+    const chunks = '.next/server/chunks/[root-of-the-server]__*';
+    expect(matches(chunks, '.next/server/chunks/[root-of-the-server]__0j-4u..._.js')).toBe(true);
+    expect(matches(chunks, '.next\\server\\chunks\\[root-of-the-server]__0j-4u..._.js')).toBe(true); // Windows
+    expect(matches(chunks, '.next/standalone/.next/server/chunks/[root-of-the-server]__01_y9e_._.js')).toBe(true);
+    expect(matches(chunks, '.scanboard/gitleaks/image.tar!app/.next/server/chunks/[root-of-the-server]__05h43bv._.js')).toBe(true);
+    expect(matches(chunks, '.next/server/chunks/r__0j.js')).toBe(false); // [ ] are not a character class
+    expect(matches(chunks, '.next/server/chunks/[root-of-the-server]__x/deeper.js')).toBe(true); // a folder: all of it
+    expect(matches(chunks, 'my.next/server/chunks/[root-of-the-server]__x.js')).toBe(false); // whole names only
+    expect(matches('*.min.js', 'public/vendor/a.min.js')).toBe(true);
+    expect(matches('*.min.js', 'public/vendor/a.min.jsx')).toBe(false);
+    expect(matches('docs/**/*.md', 'docs/a/b/c.md')).toBe(true);
+    expect(matches('docs/**/*.md', 'docs/c.md')).toBe(true);
+    expect(matches('docs/*.md', 'docs/a/c.md')).toBe(false); // * stays within a name
+    expect(matches('**/fixtures/', 'test/fixtures/keys.pem')).toBe(true);
   });
 });
 

@@ -201,7 +201,7 @@ completion). The defaults marked † follow the projects: below, those of a node
 | `areas.scripts` †      | `scripts/`                                                                 | developer scripts                                                                                                                                      |
 | `areas.tests` †        | `test/`, `tests/`, `__tests__/`, `e2e/`                                    | tests (`*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py` and `conftest.py` are tests wherever they are)                                                 |
 | `envFiles`             | every `.env*` in the root but examples                                     | where own secrets are read from; gitleaks then finds their values anywhere else                                                                        |
-| `gitleaks.allowlists`  | `[]`                                                                       | extra paths the working-tree scan skips: content that isn't yours, `{ "description", "paths": [regex] }`                                               |
+| `gitleaks.allowlists`  | `[]`                                                                       | extra paths the working-tree and image secret scans skip: content that isn't yours, false positives in build output (see below)                        |
 | `semgrep.configs` †    | `p/default`, `p/security-audit`, `p/owasp-top-ten`, `p/dockerfile`         | Semgrep registry rulesets                                                                                                                              |
 | `codeql.pathsIgnore` † | `node_modules`, `.next`                                                    | folders CodeQL skips (the data folder always is)                                                                                                       |
 | `codeql.packCheckDays` | `14`                                                                       | how often a scan downloads the latest query packs                                                                                                      |
@@ -214,6 +214,31 @@ skipped, `p/php` added. A setting in the file replaces its default. `init` leave
 project is in a language CodeQL analyzes (a PHP-only repository).
 
 A typo is an error, not a silent default: an unknown setting stops every command with a message.
+
+**gitleaks allowlists.** A false positive in a file each build renames (a bundler's chunk) can't stay in
+`.gitleaksignore`, whose fingerprints carry the file name. Skip it by pattern, for the rule that trips only:
+
+```json
+{
+  "gitleaks": {
+    "allowlists": [
+      {
+        "description": "Lexical's editor code, bundled by Payload: n.anchor.key read as a key",
+        "files": [".next/server/chunks/[root-of-the-server]__*"],
+        "rules": ["generic-api-key"]
+      }
+    ]
+  }
+}
+```
+
+`files` are globs: `*` within a name, `**` across folders, every other character literal (`[root-of-the-server]` is
+a name). Each matches from any folder: `.next/server/…` also covers `.next/standalone/.next/server/…`,
+`apps/web/.next/server/…` and the image's `app/.next/server/…`; a folder covers what's in it. `paths` takes regular
+expressions instead (in JSON every backslash doubled), on the path as gitleaks reports it, inside the image
+`<dataDir>/gitleaks/image.tar!<path>`. `rules` limits the entry to those gitleaks rules (`RuleID` in the raw
+report); without it every rule is skipped there, own secrets included, so a real key copied into those files would go
+unseen. The git history is never allowlisted: whatever was committed is a finding.
 
 ## Each check
 

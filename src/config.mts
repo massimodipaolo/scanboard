@@ -31,6 +31,10 @@ export interface Allowlist {
   description: string;
   /** regular expressions on paths as gitleaks reports them (either slash) */
   paths: string[];
+  /** globs (globToRegex): `*` within a name, `**` across folders, the rest literal; matched from any folder */
+  files?: string[];
+  /** gitleaks rule IDs: only these are skipped there (gitleaks' targetRules); default every rule */
+  rules?: string[];
 }
 
 export interface ScanboardConfig {
@@ -154,18 +158,36 @@ export function parseConfig(raw: unknown): ScanboardConfig {
       known(raw.gitleaks, ['allowlists'], 'gitleaks.');
       const a = raw.gitleaks.allowlists;
       if (a !== undefined) {
+        const optional = (v: unknown) => v === undefined || (isStrings(v) && v.length > 0);
         const ok =
-          Array.isArray(a) && a.every((x) => isObject(x) && typeof x.description === 'string' && isStrings(x.paths) && x.paths.length > 0);
-        if (!ok) problems.push('"gitleaks.allowlists" must be a list of { "description": "...", "paths": ["regex", ...] }');
+          Array.isArray(a) &&
+          a.every(
+            (x) =>
+              isObject(x) &&
+              typeof x.description === 'string' &&
+              optional(x.paths) &&
+              optional(x.files) &&
+              optional(x.rules) &&
+              (x.paths !== undefined || x.files !== undefined),
+          );
+        if (!ok)
+          problems.push(
+            '"gitleaks.allowlists" must be a list of { "description": "...", "paths": ["regex", ...] and/or "files": ["glob", ...], optionally "rules": ["rule-id", ...] }',
+          );
         else {
           for (const x of a as Allowlist[])
-            for (const p of x.paths)
+            for (const p of x.paths ?? [])
               try {
                 new RegExp(p);
               } catch {
                 problems.push(`"gitleaks.allowlists": not a regular expression: ${p}`);
               }
-          c.gitleaks.allowlists = (a as Allowlist[]).map((x) => ({ description: x.description, paths: x.paths }));
+          c.gitleaks.allowlists = (a as Allowlist[]).map((x) => ({
+            description: x.description,
+            paths: x.paths ?? [],
+            ...(x.files ? { files: x.files } : {}),
+            ...(x.rules ? { rules: x.rules } : {}),
+          }));
         }
       }
     }
@@ -399,6 +421,29 @@ export interface Project {
   /** image.name, or <folder>:latest: what --build tags. The image to scan is scannedImage's */
   imageName: string;
   suppressionsFile: string;
+}
+
+/**
+ * A gitleaks.allowlists glob as a path regex for gitleaks. `**` spans folders, `*` stays within a name, every other
+ * character is literal (`[root-of-the-server]` is a name, not a character class), either slash separates folders. It
+ * matches from any folder: `.next/server/x` also matches `apps/web/.next/server/x`, and `app/.next/server/x` in the
+ * image (after the `!` gitleaks puts between an archive and a file inside it). A folder covers what's inside it.
+ */
+export function globToRegex(glob: string): string {
+  const SPECIAL: Record<string, string> = {
+    '**/': String.raw`(.*[\\/])?`, // any folders, none included
+    '**': '.*',
+    '*': String.raw`[^\\/]*`,
+    '/': String.raw`[\\/]`,
+  };
+  const body = glob
+    .replace(/\\/g, '/')
+    .replace(/^(\*\*\/|\/)+/, '') // matched from any folder already
+    .replace(/\/+$/, '')
+    .split(/(\*\*\/?|\*|\/)/)
+    .map((part) => SPECIAL[part] ?? part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('');
+  return String.raw`(^|[\\/!])` + body + String.raw`([\\/]|$)`;
 }
 
 /** A Docker repository name from a folder name: lowercase, only the characters Docker accepts. */

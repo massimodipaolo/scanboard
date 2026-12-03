@@ -27,7 +27,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createSteps, fmt } from './cli-steps.mjs';
-import { envFilesOf, loadProjectOrExit, projectDir, scannedImage, type Allowlist } from './config.mjs';
+import { envFilesOf, globToRegex, loadProjectOrExit, projectDir, scannedImage, type Allowlist } from './config.mjs';
 
 const project = loadProjectOrExit();
 
@@ -248,6 +248,8 @@ const ALLOWLISTS: Record<Scan, Allowlist[]> = {
     ...phpVendor(),
   ],
   image: [
+    // the project's own too: a false positive in the build output is the same in the image (globs match there)
+    ...project.config.gitleaks.allowlists,
     NODE_MODULES,
     NEXT_KEYS,
     SOURCE_MAPS,
@@ -273,12 +275,14 @@ function gitleaksConfig(own: OwnSecret[], allowlists: Allowlist[]): string {
       '',
     );
   }
-  for (const a of allowlists.filter((x) => x.paths.length)) {
-    // e.g. no env file inside the repository: gitleaks rejects an allowlist without checks
+  for (const a of allowlists) {
+    const paths = [...a.paths, ...(a.files ?? []).map(globToRegex)];
+    if (!paths.length) continue; // e.g. no env file inside the repository: gitleaks rejects an allowlist without checks
     lines.push(
       '[[allowlists]]',
       `description = ${tomlString(a.description)}`,
-      `paths = [${a.paths.map((p) => `'''${p}'''`).join(', ')}]`,
+      ...(a.rules?.length ? [`targetRules = [${a.rules.map(tomlString).join(', ')}]`] : []),
+      `paths = [${paths.map((p) => `'''${p}'''`).join(', ')}]`,
       '',
     );
   }
@@ -446,9 +450,12 @@ function renderMarkdown(results: ScanResult[], own: OwnSecret[], meta: { gitleak
 
   md.push('', '## Not scanned', '', 'Allowlisted paths, per scan (everything else was scanned):', '');
   for (const r of results.filter((x) => !x.skipped)) {
-    const lists = ALLOWLISTS[r.scan].filter((a) => a.paths.length);
+    const lists = ALLOWLISTS[r.scan].filter((a) => a.paths.length || a.files?.length);
     md.push(`- **${r.scan}:**${lists.length ? '' : ' nothing skipped'}`);
-    for (const a of lists) md.push(`  - ${mdEscape(a.description)}: ${a.paths.map(code).join(', ')}`);
+    for (const a of lists)
+      md.push(
+        `  - ${mdEscape(a.description)}${a.rules?.length ? ` (only ${a.rules.map(code).join(', ')})` : ''}: ${[...a.paths, ...(a.files ?? [])].map(code).join(', ')}`,
+      );
   }
   md.push('', 'Fingerprints in `.gitleaksignore` are skipped too.', '');
   return md.join('\n');

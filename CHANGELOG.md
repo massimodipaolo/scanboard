@@ -2,8 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- **`gitleaks.allowlists`: `files` (globs) and `rules`.** `files` takes globs where only `*` and `**` are special, so
+  a bundler's chunk name such as `[root-of-the-server]__*` is written as it is; each matches from any folder, the
+  image's included. `rules` limits an entry to the gitleaks rules named (gitleaks' `targetRules`): a false positive of
+  `generic-api-key` in the build output is skipped while own secrets are still searched there. `paths` (regular
+  expressions) is now optional, one of the two required.
+
 ### Changed
 
+- **The project's `gitleaks.allowlists` apply to the image scan too,** not only the working tree: a false positive
+  in the build output is the same one in the image.
 - **The default image is `<folder>:latest`,** the tag a plain `docker build -t <folder> .` gives, in place of the
   unusual `<folder>:local`: Scout, Trivy and the image secret scan read it, `--build` tags it. A project with only a
   `<folder>:local` (built by an earlier scanboard) keeps being scanned on that one until `<folder>:latest` exists;
