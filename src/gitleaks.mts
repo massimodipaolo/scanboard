@@ -160,6 +160,16 @@ const NEXT_KEYS: Allowlist = {
     String.raw`(^|[\\/!])\.next[\\/](.*[\\/])?(preview-props\.json|server-reference-manifest\.json|prerender-manifest\.json|\.rscinfo|\.previewinfo)$`,
   ],
 };
+/**
+ * The tree only: Next.js's dev server and build caches. They hold the env values the app read (that's how a cache
+ * works), sit on the same disk as the env files, are rebuilt at will and never deployed: standalone output leaves them
+ * out, and the image scan would see one shipped by mistake. What does ship (.next/server, .next/standalone) is
+ * scanned.
+ */
+const NEXT_CACHES: Allowlist = {
+  description: "Next.js's dev server and build caches (.next/dev, .next/cache, .next/trace): local, rebuilt, never deployed",
+  paths: [String.raw`(^|[\\/])\.next[\\/](dev|cache)[\\/]`, String.raw`(^|[\\/])\.next[\\/]trace$`],
+};
 const SOURCE_MAPS: Allowlist = {
   description: 'source maps repeat the code next to them, which is scanned (their copies of libraries trip generic rules)',
   paths: [String.raw`\.js\.map$`],
@@ -229,6 +239,7 @@ const ALLOWLISTS: Record<Scan, Allowlist[]> = {
     { description: "scanboard's own output: reports, the image export, CodeQL databases", paths: [folderPattern(project.config.dataDir)] },
     NODE_MODULES,
     NEXT_KEYS,
+    NEXT_CACHES,
     SOURCE_MAPS,
     PYTHON_ENVS,
     ...dotnetBuildOutput(),

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **The working-tree secret scan skips Next.js's dev server and build caches** (`.next/dev`, `.next/cache`,
+  `.next/trace`). They hold the env values the app read, as a cache does: dozens of critical "own secret" findings
+  per project, on the same disk as the env files, rebuilt at will and never deployed. What ships (`.next/server`,
+  `.next/standalone`, which copies the root `.env*` files) is still scanned, and the image scan sees a cache shipped
+  by mistake.
+- **A committed or shipped own secret says how it closes:** put the rotated key in its env file, and the next run no
+  longer finds the old value; rewriting the history isn't needed once the old key is revoked.
+
 ## 0.6.0
 
 ### Added

@@ -338,6 +338,7 @@ describe('converting each tool', () => {
     expect(history).toMatchObject({ severity: 'critical', area: 'git-history', rotate: true, location: 'notes.txt:3 @ abcdef12' });
     expect(history.file).toBeUndefined(); // only at that commit: nothing to open locally
     expect(history.fix).toMatch(/rotate/);
+    expect(history.fix).toMatch(/closes once the leaked one is no longer there/); // how a rotation shows up
     expect(rule).toMatchObject({ severity: 'high', area: 'scripts', rotate: false, file: 'scripts/x.mts', line: 7 });
     expect(rule.fix).toMatch(/\.gitleaksignore/);
     expect(scratch).toMatchObject({ severity: 'critical', rotate: false });

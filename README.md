@@ -293,8 +293,11 @@ A typo is an error, not a silent default: an unknown setting stops every command
   gitleaks only through an environment variable, never a file; every report is redacted. Skipped everywhere:
   third-party code (`node_modules`, Python virtual environments, the Node, Python, .NET and PHP runtimes in an image,
   `vendor/` in the image of a repository with php projects), the keys Next.js generates per build, source maps; in
-  the tree also the env files themselves, the dotnet projects' `bin/` and `obj/`, the php projects' `vendor/`, and
-  scanboard's own output folder (CodeQL's databases are copies of the sources).
+  the tree also the env files themselves, Next.js's dev server and build caches (`.next/dev`, `.next/cache`,
+  `.next/trace`: they hold the env values the app read, and are never deployed), the dotnet projects' `bin/` and
+  `obj/`, the php projects' `vendor/`, and scanboard's own output folder (CodeQL's databases are copies of the
+  sources). The own-secret rules search for the values the env files hold now: once a leaked key is rotated and its
+  env file holds the new one, the old value in the history or an image is no longer reported.
 - **semgrep:** the `semgrep/semgrep` image, pulled each run, on the files git sees (its default ignore list also
   skips `test/`). The sources are mounted read-only and usage metrics are off; `semgrep scan` uploads nothing. An
   optional `SEMGREP_APP_TOKEN` (environment, `.env.local` or `.env`) signs in, which also runs the rules your account
@@ -460,6 +463,20 @@ stored as `*.fixture`, so that no tool counts them in this repository (Dependabo
 key the `mixed` sample leaks is generated when it's assembled: `pnpm fixtures <name>` restores the real names, writes
 the key, and makes a git repository of its own in the OS temp folder, to scan with `node <here>/dist/cli.mjs`. The
 outputs recorded from the real tools, which the converters are tested on, are in `test/samples/`.
+
+**On another project, before publishing:** scanboard scans the folder it starts in, so run the source from there:
+
+```bash
+cd ../my-project
+npx tsx ../scanboard/src/cli.mts secrets --open     # one check; no check names: all of them, as `scanboard` does
+```
+
+Or put your build in place of the installed `scanboard` command (pnpm 12, where `pnpm link --global` is gone):
+
+```bash
+pnpm build && pnpm add -g link:$PWD           # here; pnpm build again after each change: the command runs dist/
+pnpm add -g @websolutespa/scanboard           # back to the published one
+```
 
 Finding IDs are a public API (suppressions refer to them): a change to how one is computed is a major version. A test
 pins the IDs each converter computes.

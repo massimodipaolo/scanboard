@@ -292,7 +292,7 @@ export function fromGitleaks(r: GitleaksResults, areas?: Areas): SecurityFinding
         rotate: l.own && exposed,
         fix: l.own
           ? exposed
-            ? `Remove the copy, and ask the key's owner to rotate it: it was ${s.scan === 'history' ? 'committed' : 'shipped in the image'}, so removing it doesn't undo the exposure. Never paste the value anywhere.`
+            ? `Remove the copy, and ask the key's owner to rotate it: it was ${s.scan === 'history' ? 'committed' : 'shipped in the image'}, so removing it doesn't undo the exposure. Never paste the value anywhere. Then put the new key in ${l.description.replace(/^.* from /, '')}: scanboard searches for the values the env files hold now, so this finding closes once the leaked one is no longer there${s.scan === 'history' ? '; rewriting the history is not needed once the old key is revoked' : ''}.`
             : 'Delete this copy (it was never committed): the key belongs only in its env file.'
           : `Check it. A real secret: remove it and rotate it. A false positive: add the fingerprint to .gitleaksignore.`,
         details: `gitleaks fingerprint ${l.fingerprint}`,
