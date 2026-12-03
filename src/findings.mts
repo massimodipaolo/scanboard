@@ -889,49 +889,90 @@ export function parsePurl(purl: string): { ecosystem: string; name: string; vers
   return { ecosystem: m[1], name: m[1] === 'npm' ? name : name.split('/').pop()!, version: decodeURIComponent(m[3]) };
 }
 
+/**
+ * The fields of a Scout result's message ("Package          :pkg:npm/qs@6.7.0", "Fixed version    :6.7.3"…): the
+ * result's own package and versions. The rule's properties merge every package the CVE was found in (its purls, and
+ * one package's ranges), so they describe a result only when the rule has a single package.
+ */
+function scoutMessage(text: string | undefined): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const line of (text ?? '').split(/\r?\n/)) {
+    const m = /^\s*([A-Za-z][A-Za-z ]*?)\s*:(.*)$/.exec(line);
+    if (m && m[2].trim()) fields[m[1].toLowerCase()] = m[2].trim();
+  }
+  return fields;
+}
+
+/**
+ * Findings from Scout's SARIF. One per vulnerability and package (the ID: the CVE, the package URL without its
+ * qualifiers), whatever the number of places it was found: Scout reports each copy (npm's own glob and pnpm's, in an
+ * image with both), and the copies' paths are merged into one finding.
+ */
 export function fromScout(sarif: ScoutSarif, image: string): SecurityFinding[] {
-  return sarif.runs.flatMap((run) => {
+  const byId = new Map<string, { f: SecurityFinding; affected?: string; paths: Set<string> }>();
+  for (const run of sarif.runs) {
     const rules = new Map((run.tool.driver.rules ?? []).map((r) => [r.id, r]));
-    return (run.results ?? []).map((res): SecurityFinding => {
+    for (const res of run.results ?? []) {
       const rule = rules.get(res.ruleId);
       const p = rule?.properties ?? {};
-      const purl = p.purls?.[0] ?? '';
+      const own = scoutMessage(res.message?.text);
+      // the result's package: its message's; the rule's only when it has one (or the message none)
+      const purl = own.package?.startsWith('pkg:') ? own.package : (p.purls?.[0] ?? '');
+      const single = !own.package && (p.purls?.length ?? 0) <= 1;
+      const fixedVersion = own['fixed version'] ?? (single ? p.fixed_version : undefined);
+      const affected = own['affected range'] ?? (single ? p.affected_version : undefined);
+      const paths = (res.locations ?? []).map((l) => l.physicalLocation?.artifactLocation?.uri).filter(Boolean) as string[];
+      const id = idOf('scout', `${res.ruleId}\0${purl.split('?')[0]}`);
+      const seen = byId.get(id);
+      if (seen) {
+        for (const path of paths) seen.paths.add(path);
+        continue;
+      }
       const pkg = parsePurl(purl);
-      const score = p['security-severity'] !== undefined ? Number(p['security-severity']) : undefined;
-      const named = p.cvssV3_severity?.toLowerCase();
+      const scoreText = own['cvss score'] ?? p['security-severity'];
+      const parsed = scoreText !== undefined ? Number(scoreText) : NaN;
+      const score = Number.isNaN(parsed) ? undefined : parsed;
+      const named = (own.severity ?? p.cvssV3_severity)?.toLowerCase();
       const severity: Severity =
-        score !== undefined && !Number.isNaN(score)
+        score !== undefined
           ? severityOfScore(score)
           : (SEVERITIES as readonly string[]).includes(named ?? '')
             ? (named as Severity)
             : 'medium';
-      const fixedIn = p.fixed_version && !/not fixed/i.test(p.fixed_version) ? p.fixed_version : undefined;
-      const paths = (res.locations ?? []).map((l) => l.physicalLocation?.artifactLocation?.uri).filter(Boolean) as string[];
-      return {
-        id: idOf('scout', `${res.ruleId}\0${purl.split('?')[0]}`),
-        check: 'scout',
-        severity,
-        score: score !== undefined && !Number.isNaN(score) ? score : undefined,
-        area: 'image',
-        rule: res.ruleId,
-        title: `${res.ruleId} in ${pkg.name} ${pkg.version}`,
-        location: `${image}: ${pkg.ecosystem}/${pkg.name}@${pkg.version}`,
-        package: { name: pkg.name, version: pkg.version, ecosystem: pkg.ecosystem, fixedIn },
-        fixable: !!fixedIn,
-        fix: !fixedIn
-          ? 'No fixed version yet: check whether the app uses the affected part, and re-check later.'
-          : pkg.ecosystem === 'npm'
-            ? `Upgrade ${pkg.name} to ${fixedIn} (via the dependency that ships it), rebuild the image and re-scan.`
-            : `Fixed in ${pkg.ecosystem} package ${pkg.name} ${fixedIn}: rebuild on a newer base image (docker build --pull), or upgrade the package in the Dockerfile (apk upgrade), then re-scan.`,
-        url: rule?.helpUri,
-        details: [
-          p.affected_version ? `affected: ${p.affected_version}` : '',
-          paths.length ? `files: ${paths.slice(0, 3).join(', ')}${paths.length > 3 ? '…' : ''}` : '',
-        ]
-          .filter(Boolean)
-          .join(' · '),
-      };
-    });
+      const fixedIn = fixedVersion && !/not fixed/i.test(fixedVersion) ? fixedVersion : undefined;
+      byId.set(id, {
+        f: {
+          id,
+          check: 'scout',
+          severity,
+          score,
+          area: 'image',
+          rule: res.ruleId,
+          title: `${res.ruleId} in ${pkg.name} ${pkg.version}`,
+          location: `${image}: ${pkg.ecosystem}/${pkg.name}@${pkg.version}`,
+          package: { name: pkg.name, version: pkg.version, ecosystem: pkg.ecosystem, fixedIn },
+          fixable: !!fixedIn,
+          fix: !fixedIn
+            ? 'No fixed version yet: check whether the app uses the affected part, and re-check later.'
+            : pkg.ecosystem === 'npm'
+              ? `Upgrade ${pkg.name} to ${fixedIn} (via the dependency that ships it), rebuild the image and re-scan.`
+              : `Fixed in ${pkg.ecosystem} package ${pkg.name} ${fixedIn}: rebuild on a newer base image (docker build --pull), or upgrade the package in the Dockerfile (apk upgrade), then re-scan.`,
+          url: rule?.helpUri,
+        },
+        affected,
+        paths: new Set(paths),
+      });
+    }
+  }
+  return [...byId.values()].map(({ f, affected, paths }) => {
+    const list = [...paths].sort();
+    f.details = [
+      affected ? `affected: ${affected}` : '',
+      list.length ? `files: ${list.slice(0, 3).join(', ')}${list.length > 3 ? '…' : ''}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return f;
   });
 }
 

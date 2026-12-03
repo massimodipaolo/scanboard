@@ -296,6 +296,99 @@ describe('converting each tool', () => {
     expect(npm).toMatchObject({ severity: 'low', fixable: false, package: { ecosystem: 'npm', name: '@scope/pkg' } });
   });
 
+  it("Docker Scout: each result's own package from its message; one finding per CVE and package, its copies merged", () => {
+    // as Scout writes them (a pnpm app on a node image): the rule merges every package the CVE was found in
+    const message = (pkg: string, range: string, fixed: string, score: string) => ({
+      text: `Vulnerability    :X\nSeverity         :HIGH\nPackage          :${pkg}  \nAffected range   :${range}  \nFixed version    :${fixed}  \nCVSS Score       :${score}\n`,
+    });
+    const at = (uri: string) => [{ physicalLocation: { artifactLocation: { uri } } }];
+    const sarif: ScoutSarif = {
+      runs: [
+        {
+          tool: {
+            driver: {
+              rules: [
+                {
+                  id: 'CVE-2022-24999',
+                  properties: {
+                    'security-severity': '7.5',
+                    affected_version: '>=6.7.0,<6.7.3',
+                    fixed_version: '6.7.3',
+                    purls: ['pkg:npm/express@4.17.1', 'pkg:npm/qs@6.7.0'],
+                  },
+                },
+                {
+                  id: 'CVE-2025-64756',
+                  properties: {
+                    'security-severity': '7.5',
+                    fixed_version: '11.1.0',
+                    purls: ['pkg:npm/glob@10.4.2', 'pkg:npm/glob@10.4.5'],
+                  },
+                },
+                {
+                  id: 'CVE-2026-7',
+                  properties: { 'security-severity': '9.1', fixed_version: '7.1.0', purls: ['pkg:npm/cross-spawn@7.0.3'] },
+                },
+              ],
+            },
+          },
+          results: [
+            {
+              ruleId: 'CVE-2022-24999',
+              message: message('pkg:npm/qs@6.7.0', '>=6.7.0,<6.7.3', '6.7.3', '7.5'),
+              locations: at('/app/node_modules/.pnpm/qs@6.7.0/node_modules/qs/package.json'),
+            },
+            {
+              ruleId: 'CVE-2022-24999',
+              message: message('pkg:npm/express@4.17.1', '<4.17.3', '4.17.3', '7.5'),
+              locations: at('/app/node_modules/.pnpm/express@4.17.1/node_modules/express/package.json'),
+            },
+            {
+              ruleId: 'CVE-2025-64756',
+              message: message('pkg:npm/glob@10.4.5', '>=10.2.0,<10.5.0', '11.1.0', '7.5'),
+              locations: at('/usr/local/lib/node_modules/pnpm/dist/node_modules/glob/package.json'),
+            },
+            {
+              ruleId: 'CVE-2025-64756',
+              message: message('pkg:npm/glob@10.4.2', '>=10.2.0,<10.5.0', '11.1.0', '7.5'),
+              locations: at('/usr/local/lib/node_modules/npm/node_modules/glob/package.json'),
+            },
+            // the same package in two places: one finding
+            {
+              ruleId: 'CVE-2026-7',
+              message: message('pkg:npm/cross-spawn@7.0.3', '>=7.0.0,<7.1.0', '7.1.0', '9.1'),
+              locations: at('/usr/local/lib/node_modules/pnpm/dist/node_modules/cross-spawn/package.json'),
+            },
+            {
+              ruleId: 'CVE-2026-7',
+              message: message('pkg:npm/cross-spawn@7.0.3', '>=7.0.0,<7.1.0', '7.1.0', '9.1'),
+              locations: at('/usr/local/lib/node_modules/npm/node_modules/cross-spawn/package.json'),
+            },
+          ],
+        },
+      ],
+    };
+    const fs = fromScout(sarif, 'shop:latest');
+    expect(new Set(fs.map((f) => f.id)).size).toBe(fs.length); // no ID twice
+    expect(fs.map((f) => `${f.rule} ${f.package?.name}@${f.package?.version} → ${f.package?.fixedIn}`)).toEqual([
+      'CVE-2022-24999 qs@6.7.0 → 6.7.3',
+      'CVE-2022-24999 express@4.17.1 → 4.17.3', // not qs's fixed version
+      'CVE-2025-64756 glob@10.4.5 → 11.1.0',
+      'CVE-2025-64756 glob@10.4.2 → 11.1.0',
+      'CVE-2026-7 cross-spawn@7.0.3 → 7.1.0',
+    ]);
+    const express = fs[1];
+    expect(express.details).toMatch(/^affected: <4\.17\.3 · files: .*express\/package\.json$/);
+    expect(express.fix).toMatch(/Upgrade express to 4\.17\.3/);
+    const spawn = fs[4];
+    expect(spawn).toMatchObject({ severity: 'critical', score: 9.1 });
+    expect(spawn.details).toBe(
+      'affected: >=7.0.0,<7.1.0 · files: /usr/local/lib/node_modules/npm/node_modules/cross-spawn/package.json, /usr/local/lib/node_modules/pnpm/dist/node_modules/cross-spawn/package.json',
+    );
+    // the rule's first package keeps its ID, as before this change: a suppression of it still applies
+    expect(express.id).toBe(fromScout({ runs: [{ ...sarif.runs[0], results: [{ ruleId: 'CVE-2022-24999' }] }] }, 'x')[0].id);
+  });
+
   it('purls', () => {
     expect(parsePurl('pkg:apk/alpine/musl@1.2.6-r3?os_name=alpine')).toEqual({ ecosystem: 'apk', name: 'musl', version: '1.2.6-r3' });
     expect(parsePurl('pkg:npm/%40next/env@16.4.6')).toEqual({ ecosystem: 'npm', name: '@next/env', version: '16.4.6' });

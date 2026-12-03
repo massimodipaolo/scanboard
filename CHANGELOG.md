@@ -36,6 +36,15 @@
 - **Samples with a Dockerfile, for the image checks:** `node-npm` on an end-of-life Node.js, running as root, with a
   right `.dockerignore`; `mixed` without one, so `.env.local` and `.git` ship in its image with the key.
 
+### Fixed
+
+- **Scout findings name the package each result is about.** A CVE found in several packages (qs's in qs and
+  express, glob's in npm's copy and pnpm's) was reported once per place, every time under the first package of the
+  rule, with that package's affected range and fixed version: two findings with one ID, and a fix such as "upgrade
+  express to 6.7.3". Each result's own package, range, fixed version and score now come from its message; copies of
+  the same package are merged into one finding, their paths in its details. A finding whose package was named right
+  keeps its ID; the others get the ID of their own package.
+
 ## 0.6.0
 
 ### Added
