@@ -4,6 +4,11 @@
 
 ### Changed
 
+- **The default image is `<folder>:latest`,** the tag a plain `docker build -t <folder> .` gives, in place of the
+  unusual `<folder>:local`: Scout, Trivy and the image secret scan read it, `--build` tags it. A project with only a
+  `<folder>:local` (built by an earlier scanboard) keeps being scanned on that one until `<folder>:latest` exists;
+  then `docker rmi <folder>:local` frees the space. `image.name` still overrides both. Finding IDs don't depend on
+  the image name: suppressions and baselines carry over.
 - **The working-tree secret scan skips Next.js's dev server and build caches** (`.next/dev`, `.next/cache`,
   `.next/trace`). They hold the env values the app read, as a cache does: dozens of critical "own secret" findings
   per project, on the same disk as the env files, rebuilt at will and never deployed. What ships (`.next/server`,

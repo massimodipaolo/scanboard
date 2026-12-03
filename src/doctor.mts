@@ -15,6 +15,7 @@ import {
   loadProject,
   projectDir,
   repositoryFiles,
+  scannedImage,
   type Project,
   type ProjectSpec,
 } from './config.mjs';
@@ -236,8 +237,16 @@ if (docker.ok && uses('trivy')) {
 if (uses('scout') && uses('trivy'))
   add('note', 'image', `scout and trivy are both in "checks": they report the image's CVEs twice, keep one of them`);
 if (project) {
-  const image = docker.ok ? run('docker', ['image', 'inspect', project.imageName, '--format', '{{.Created}}']) : undefined;
-  if (image?.ok) add('ok', 'image', `${project.imageName} built ${new Date(image.out).toLocaleString('en-GB')}`);
+  const scanned = docker.ok ? scannedImage(project) : project.imageName;
+  const image = docker.ok ? run('docker', ['image', 'inspect', scanned, '--format', '{{.Created}}']) : undefined;
+  if (image?.ok)
+    add(
+      'ok',
+      'image',
+      `${scanned} built ${new Date(image.out).toLocaleString('en-GB')}${
+        scanned === project.imageName ? '' : ` (no ${project.imageName}; the next scanboard --build tags that one)`
+      }`,
+    );
   else if (!imageUsers.length) add('ok', 'image', `not used: no ${dockerfile}, and neither scout nor trivy is in "checks"`);
   else if (!hasDockerfile)
     add(

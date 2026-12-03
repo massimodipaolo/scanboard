@@ -68,7 +68,7 @@ import { parseArgs } from 'node:util';
 import { fmt } from './cli-steps.mjs';
 import { CODEQL_LANGUAGES, codeqlLanguages, type CodeqlLanguage } from './codeql-languages.mjs';
 import { loadFindings } from './codeql-report.mjs';
-import { loadProjectOrExit, projectDir, repositoryFiles, scannerArgs, type ProjectSpec } from './config.mjs';
+import { loadProjectOrExit, projectDir, repositoryFiles, scannedImage, scannerArgs, type ProjectSpec } from './config.mjs';
 import { collectPins, evaluatePins, loadCatalogue } from './eol.mjs';
 import {
   applySuppressions,
@@ -131,7 +131,8 @@ const USAGE = `Usage: scanboard [audit] [eol] [scout] [trivy] [secrets] [semgrep
   audit | eol | scout | trivy | secrets | semgrep | codeql
                    the checks to run (default: "checks" in scanboard.config.json, or all but trivy)
   --build          rebuild the Docker image first (docker build --pull, with image.* from scanboard.config.json)
-  --image <name>   image for scout, trivy and the image secret scan (default: image.name, or <folder>:local)
+  --image <name>   image for scout, trivy and the image secret scan (default: image.name, or <folder>:latest,
+                   or <folder>:local when only that exists; --build tags <folder>:latest)
   --report-only    run nothing: rebuild the reports and findings.json from the last results
   --open           open report.html in the browser at the end
   --fail-on <sev>  exit 1 only for open findings of this severity or above: critical, high, medium, low, note (default)
@@ -200,11 +201,12 @@ const { root, suppressionsFile } = project;
 const out = project.dirs.security;
 const checksDir = join(out, 'checks');
 const logsDir = join(out, 'logs');
-const imageName = opts.image ?? project.imageName;
 const areas = project.config.areas;
 const rel = (p: string) => relative(root, p).replace(/\\/g, '/');
 
 const needsImage = selected.includes('scout') || selected.includes('trivy') || selected.includes('secrets');
+// --build builds image.name or <folder>:latest; without it, the image there (scannedImage). Changed if the build fails.
+let imageName = opts.image ?? (opts.build || !needsImage ? project.imageName : scannedImage(project));
 const t0 = performance.now();
 const elapsed = () => performance.now() - t0;
 function log(msg: string) {
@@ -1284,6 +1286,7 @@ const imageReady: Promise<void> =
         if (r.status === 0) log(`✔ image build (${fmt(performance.now() - start)})`);
         else {
           buildFailed = true;
+          if (!opts.image) imageName = scannedImage(project); // <folder>:local, if :latest was never built
           log(`✖ image build failed (exit ${r.status}): scout and the image scan use the previous image, if any`);
           for (const l of lastLines('build')) console.log(`    ${l}`);
         }

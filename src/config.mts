@@ -41,7 +41,7 @@ export interface ScanboardConfig {
   /** the checks `scanboard` runs when none is named */
   checks: (typeof ALL_CHECKS)[number][];
   image: {
-    /** default <folder>:local */
+    /** default <folder>:latest, or <folder>:local when only that exists (scannedImage) */
     name?: string;
     context: string;
     dockerfile?: string;
@@ -396,18 +396,34 @@ export interface Project {
   projectsFrom: 'config' | 'detected';
   /** absolute paths of each scanner's output folder */
   dirs: { data: string; security: string; codeql: string; gitleaks: string; semgrep: string };
+  /** image.name, or <folder>:latest: what --build tags. The image to scan is scannedImage's */
   imageName: string;
   suppressionsFile: string;
 }
 
-/** A Docker image name from a folder name: lowercase, only the characters Docker accepts. */
-export const defaultImageName = (root: string) =>
-  `${
-    basename(root)
-      .toLowerCase()
-      .replace(/[^a-z0-9._-]+/g, '-')
-      .replace(/^[._-]+/, '') || 'app'
-  }:local`;
+/** A Docker repository name from a folder name: lowercase, only the characters Docker accepts. */
+const imageRepository = (root: string) =>
+  basename(root)
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^[._-]+/, '') || 'app';
+
+/** The default image: what `docker build -t <folder> .` tags, and what `scanboard --build` builds. */
+export const defaultImageName = (root: string) => `${imageRepository(root)}:latest`;
+
+/** The tag `scanboard --build` used before 0.7: still read when it's the only one there. */
+export const legacyImageName = (root: string) => `${imageRepository(root)}:local`;
+
+/**
+ * The image to scan: image.name when set; otherwise <folder>:latest, or <folder>:local when only that one exists (an
+ * image scanboard built before 0.7). When neither exists, <folder>:latest, for the message saying to build it.
+ */
+export function scannedImage(project: Project): string {
+  if (project.config.image.name) return project.config.image.name;
+  const exists = (name: string) => spawnSync('docker', ['image', 'inspect', name, '--format', '{{.Id}}'], { stdio: 'ignore' }).status === 0;
+  const legacy = legacyImageName(project.root);
+  return !exists(project.imageName) && exists(legacy) ? legacy : project.imageName;
+}
 
 export function loadProject(root = findRoot()): Project {
   let raw: unknown = {};

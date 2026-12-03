@@ -4,7 +4,16 @@
  */
 import { describe, expect, it } from 'vitest';
 import { codeqlLanguages } from '../src/codeql-languages.mjs';
-import { DEFAULTS, defaultImageName, defaultsFor, detectProjects, envFilesOf, normalizePath, parseConfig } from '../src/config.mjs';
+import {
+  DEFAULTS,
+  defaultImageName,
+  defaultsFor,
+  detectProjects,
+  envFilesOf,
+  legacyImageName,
+  normalizePath,
+  parseConfig,
+} from '../src/config.mjs';
 
 describe('scanboard.config.json', () => {
   it('nothing set: the defaults', () => {
@@ -81,11 +90,12 @@ describe('scanboard.config.json', () => {
   });
 
   it('image name from the folder: lowercase, only what Docker accepts', () => {
-    expect(defaultImageName('/work/My Shop_2026')).toBe('my-shop_2026:local');
+    expect(defaultImageName('/work/My Shop_2026')).toBe('my-shop_2026:latest');
     // a backslash separates folders only on Windows (elsewhere it's a character of the name)
-    if (process.platform === 'win32') expect(defaultImageName('C:\\work\\My Shop_2026')).toBe('my-shop_2026:local');
-    expect(defaultImageName('/home/me/ollama-bench')).toBe('ollama-bench:local');
-    expect(defaultImageName('/x/.hidden')).toBe('hidden:local');
+    if (process.platform === 'win32') expect(defaultImageName('C:\\work\\My Shop_2026')).toBe('my-shop_2026:latest');
+    expect(defaultImageName('/home/me/ollama-bench')).toBe('ollama-bench:latest');
+    expect(defaultImageName('/x/.hidden')).toBe('hidden:latest');
+    expect(legacyImageName('/home/me/ollama-bench')).toBe('ollama-bench:local'); // what --build tagged before 0.7
   });
 });
 

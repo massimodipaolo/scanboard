@@ -4,7 +4,8 @@
  *
  *   scanboard tool gitleaks                         # history + tree + image
  *   scanboard tool gitleaks history tree            # some of them
- *   scanboard tool gitleaks image --image my-tag    # another local image (default: image.name, or <folder>:local)
+ *   scanboard tool gitleaks image --image my-tag    # another local image (default: image.name, or <folder>:latest,
+ *                                                   # or <folder>:local when only that exists)
  *
  *   history  every commit of every branch and tag: also commits made before a hook existed, or with --no-verify
  *   tree     the working tree including git-ignored files: build output (.next), local data, logs, anything that
@@ -26,7 +27,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createSteps, fmt } from './cli-steps.mjs';
-import { envFilesOf, loadProjectOrExit, projectDir, type Allowlist } from './config.mjs';
+import { envFilesOf, loadProjectOrExit, projectDir, scannedImage, type Allowlist } from './config.mjs';
 
 const project = loadProjectOrExit();
 
@@ -39,7 +40,8 @@ const USAGE = `Usage: scanboard tool gitleaks [history] [tree] [image] [--image 
   tree               the working tree, git-ignored files included (.next, .data, logs…)
   image              the filesystem of a local Docker image
   (none)             all three; image is skipped with a note when the image isn't built
-  --image <name>     image to scan (default: image.name in scanboard.config.json, or <folder>:local)
+  --image <name>     image to scan (default: image.name in scanboard.config.json, or <folder>:latest,
+                     or <folder>:local when only that exists)
   --env-file <path>  another file to read own secrets from, besides the project's env files (repeatable); the tree
                      scan skips all of them, the other scans don't
   -h, --help`;
@@ -71,7 +73,7 @@ const explicit = parsed.positionals.length > 0;
 const scans: Scan[] = explicit ? SCANS.filter((s) => parsed.positionals.includes(s)) : [...SCANS];
 
 const { root } = project;
-const imageName = parsed.values.image ?? project.imageName;
+const imageName = parsed.values.image ?? (scans.includes('image') ? scannedImage(project) : project.imageName);
 const out = project.dirs.gitleaks;
 const outRel = relative(root, out);
 

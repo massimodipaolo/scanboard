@@ -42,7 +42,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "name": { "description": "Default: <folder>:local.", "type": "string" },
+        "name": {
+          "description": "The image the image checks read and scanboard --build tags. Default: <folder>:latest; read as <folder>:local (the tag before 0.7) when only that exists.",
+          "type": "string"
+        },
         "context": { "description": "Build context.", "type": "string", "default": "." },
         "dockerfile": { "description": "Dockerfile path, when it isn't <context>/Dockerfile.", "type": "string" },
         "buildArgs": {
