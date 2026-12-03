@@ -1,0 +1,4 @@
+.git
+.scanboard
+.env*
+node_modules

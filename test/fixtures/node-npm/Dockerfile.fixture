@@ -1,0 +1,10 @@
+# deliberate problems, for the image checks to find: an end-of-life base image (Node.js 18: eol), the CVEs of its OS
+# and of the packages installed (scout, trivy), and the app running as root, without a USER (semgrep's p/dockerfile).
+# The .dockerignore is right: nothing but the app goes in.
+FROM node:18-alpine
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY src src
+EXPOSE 3000
+CMD ["node", "src/server.js"]

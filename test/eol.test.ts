@@ -267,6 +267,8 @@ const repo: Record<string, string> = {
   }),
   'web/.nvmrc': 'lts/hydrogen\n',
   'web/Dockerfile': 'ARG NODE=18\nFROM node:${NODE}-bullseye AS build\nRUN npm ci\nFROM nginx:1.25-alpine3.17\n',
+  // a sample's stored copy (test/fixtures/), which nothing builds: not a pin
+  'test/fixtures/web/Dockerfile.fixture': 'FROM node:16-alpine\n',
   'api/composer.json': JSON.stringify(
     {
       require: { php: '^7.4', 'laravel/framework': '^8.75' },

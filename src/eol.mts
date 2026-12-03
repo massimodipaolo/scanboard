@@ -582,7 +582,8 @@ export function dockerPins(text: string, file: string, catalogue: EolCatalogue):
   return pins;
 }
 
-const DOCKERFILE = /(^|\/)((Docker|Container)file(\.[^/]+)?|[^/]+\.(dockerfile|Dockerfile))$/;
+// Dockerfile.<variant>, but not Dockerfile.fixture: a sample's stored copy (test/fixtures/), which nothing builds
+const DOCKERFILE = /(^|\/)((Docker|Container)file(\.(?!fixture$)[^/]+)?|[^/]+\.(dockerfile|Dockerfile))$/;
 const DOTNET_PROJECT = /\.(cs|fs|vb)proj$/;
 
 /**

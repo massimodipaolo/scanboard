@@ -485,11 +485,15 @@ pnpm fixtures python-uv            # a sample project, ready to scan: node-npm, 
 pnpm e2e:audit                     # after pnpm build: the audit check on the node-npm, mixed and php-composer samples (needs npm, pnpm, .NET SDK, Composer)
 ```
 
-The samples in `test/fixtures/` have deliberately old packages and vulnerable code. Their manifests and lockfiles are
-stored as `*.fixture`, so that no tool counts them in this repository (Dependabot, scanboard's own detection), and the
-key the `mixed` sample leaks is generated when it's assembled: `pnpm fixtures <name>` restores the real names, writes
-the key, and makes a git repository of its own in the OS temp folder, to scan with `node <here>/dist/cli.mjs`. The
-outputs recorded from the real tools, which the converters are tested on, are in `test/samples/`.
+The samples in `test/fixtures/` have deliberately old packages and vulnerable code. Their manifests, lockfiles and
+Dockerfiles are stored as `*.fixture`, so that no tool counts them in this repository (Dependabot, scanboard's own
+detection and `eol`), and the key the `mixed` sample leaks is generated when it's assembled: `pnpm fixtures <name>`
+restores the real names, writes the key, and makes a git repository of its own in the OS temp folder
+(`scanboard-fixtures/scanboard-fixture-<name>`), to scan with `node <here>/dist/cli.mjs`. Two have a Dockerfile, for
+the image checks (`--build`, then `eol`, `scout` or `trivy`, `secrets`): `node-npm` on an end-of-life Node.js running
+as root, with a right `.dockerignore`; `mixed` without one, so its `.env.local` and `.git` ship in the image with the
+key. The image is named after the folder: `scanboard-fixture-node-npm:latest`. The outputs recorded from the real tools, which the
+converters are tested on, are in `test/samples/`.
 
 **On another project, before publishing:** scanboard scans the folder it starts in, so run the source from there:
 

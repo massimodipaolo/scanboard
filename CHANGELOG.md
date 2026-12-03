@@ -31,6 +31,10 @@
   by mistake.
 - **A committed or shipped own secret says how it closes:** put the rotated key in its env file, and the next run no
   longer finds the old value; rewriting the history isn't needed once the old key is revoked.
+- **`eol` skips `Dockerfile.fixture`,** a sample's stored copy that nothing builds; other `Dockerfile.<variant>` names
+  are still read.
+- **Samples with a Dockerfile, for the image checks:** `node-npm` on an end-of-life Node.js, running as root, with a
+  right `.dockerignore`; `mixed` without one, so `.env.local` and `.git` ship in its image with the key.
 
 ## 0.6.0
 

@@ -1,0 +1,11 @@
+# deliberate problems, for the image checks to find: an end-of-life base image (Node.js 18: eol) and its CVEs (scout,
+# trivy); and the whole folder copied without a .dockerignore, so .env.local, where the key belongs, ships in the image
+# along with .git: the image secret scan finds the key there, one to rotate.
+FROM node:18-alpine
+RUN npm install -g pnpm@9
+WORKDIR /app
+COPY . .
+WORKDIR /app/web
+RUN pnpm install --frozen-lockfile --prod
+EXPOSE 3000
+CMD ["node", "src/server.js"]

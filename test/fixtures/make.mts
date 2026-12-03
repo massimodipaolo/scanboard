@@ -2,7 +2,7 @@
  * Assembles one sample project from test/fixtures/<name>/ into a folder of its own, ready to scan end to end:
  *
  *   pnpm fixtures                      # list the samples
- *   pnpm fixtures python-uv            # into <OS temp>/scanboard-fixtures/python-uv, and print the path
+ *   pnpm fixtures python-uv            # into <OS temp>/scanboard-fixtures/scanboard-fixture-python-uv, and print it
  *   pnpm fixtures python-uv <folder>   # into that folder (new, or one this script made before)
  *
  * The samples' manifests and lockfiles are stored as `*.fixture` (requirements.txt.fixture, uv.lock.fixture…), so that
@@ -12,7 +12,12 @@
  *
  * A sample that leaks a key (mixed) holds only the placeholder __SCANBOARD_FAKE_KEY__: here it becomes a random value,
  * written to .env.local too and committed where the placeholder was, so gitleaks finds an own secret to rotate. No
- * key, fake or not, is ever stored in this repository.
+ * key, fake or not, is ever stored in this repository. Its Dockerfile has no .dockerignore, so the image built from it
+ * carries .env.local and .git: the image secret scan finds the key there too.
+ *
+ * node-npm and mixed have a Dockerfile (stored as Dockerfile.fixture), for the image checks: `--build`, then eol, scout
+ * or trivy, and secrets. The default folder's name, scanboard-fixture-<name>, is the image's: scanboard-fixture-mixed
+ * says where it came from in `docker image ls`, where mixed:latest wouldn't.
  *
  * Then, from that folder: `node <this repository>/dist/cli.mjs init` and a scan (after `pnpm build`), or the packed
  * tarball installed there.
@@ -34,7 +39,7 @@ if (!name || !samples.includes(name)) {
   process.exit(name ? 2 : 0);
 }
 
-const target = resolve(dest ?? join(tmpdir(), 'scanboard-fixtures', name));
+const target = resolve(dest ?? join(tmpdir(), 'scanboard-fixtures', `scanboard-fixture-${name}`));
 /** marks a folder this script made: the only kind it replaces */
 const MARKER = '.scanboard-fixture';
 if (existsSync(target) && readdirSync(target).length && !existsSync(join(target, MARKER))) {
