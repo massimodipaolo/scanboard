@@ -55,7 +55,9 @@ npx -y @websolutespa/scanboard@0.7.0          # every check, one report
 choose to, after reading its changelog: `npx -y` runs whatever it downloads, without asking.
 
 `npm i -g @websolutespa/scanboard` works too. Without the package in `node_modules`, `init` points the files'
-`$schema` to the same version on unpkg.
+`$schema` to the same version on unpkg. Installed as a dev dependency, they read it from `node_modules` instead, which
+follows every update: `doctor` notes a `$schema` that should change (a pin left from before the dev dependency, or an
+older version), with the line to use.
 
 ## Projects
 

@@ -16,6 +16,9 @@ import {
   projectDir,
   repositoryFiles,
   scannedImage,
+  schemaAdvice,
+  schemaUrl,
+  SUPPRESSIONS_FILE,
   type Project,
   type ProjectSpec,
 } from './config.mjs';
@@ -75,6 +78,22 @@ if (project) {
       .filter(Boolean)
       .join('; ');
     add(drift ? 'warn' : 'ok', 'projects', drift ? `${list}; ${drift} (update "projects" in ${CONFIG_FILE})` : list);
+  }
+
+  // each file's $schema: the installed package's once scanboard is a dev dependency, so updates bring their schema.
+  // A note, not a warning: the editor's completion is stale, no check is missing.
+  for (const [file, schema] of [
+    [CONFIG_FILE, 'config.schema.json'],
+    [SUPPRESSIONS_FILE, 'suppressions.schema.json'],
+  ] as const) {
+    let current: unknown;
+    try {
+      current = (JSON.parse(readFileSync(join(root, file), 'utf8')) as { $schema?: unknown }).$schema;
+    } catch {
+      continue; // missing (the defaults, or no suppressions yet), or invalid: reported elsewhere
+    }
+    const advice = schemaAdvice(current, schemaUrl(root, schema));
+    if (advice) add('note', 'schema', `${file}: ${advice}`);
   }
 }
 

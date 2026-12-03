@@ -14,6 +14,8 @@ import {
   legacyImageName,
   normalizePath,
   parseConfig,
+  SCANBOARD_VERSION,
+  schemaAdvice,
 } from '../src/config.mjs';
 
 describe('scanboard.config.json', () => {
@@ -110,6 +112,29 @@ describe('scanboard.config.json', () => {
     ]);
     expect(() => parseConfig({ gitleaks: { allowlists: [{ description: 'nothing', rules: ['x'] }] } })).toThrow(/"files"/);
     expect(() => parseConfig({ gitleaks: { allowlists: [{ description: 'empty', files: [] }] } })).toThrow(/"files"/);
+  });
+
+  it('$schema advice: node_modules once installed, unpkg pinned to this version otherwise, a custom one left alone', () => {
+    const local = './node_modules/@websolutespa/scanboard/config.schema.json';
+    const unpkg = (v: string) => `https://unpkg.com/@websolutespa/scanboard@${v}/config.schema.json`;
+    const pinned = unpkg(SCANBOARD_VERSION);
+    // as expected
+    expect(schemaAdvice(local, local)).toBeUndefined();
+    expect(schemaAdvice(pinned, pinned)).toBeUndefined();
+    // installed here, still on unpkg (init ran before the dev dependency was added)
+    expect(schemaAdvice(unpkg('0.6.0'), local)).toMatch(
+      /pinned to 0\.6\.0 on unpkg, but scanboard is installed here: .*node_modules.*follows every update/,
+    );
+    // not installed: an older pin, or node_modules where there's no package
+    expect(schemaAdvice(unpkg('0.6.0'), pinned)).toMatch(
+      new RegExp(`pinned to 0\\.6\\.0, this scanboard is ${SCANBOARD_VERSION.replace(/\./g, '\\.')}`),
+    );
+    expect(schemaAdvice(local, pinned)).toMatch(/isn't installed here: "\$schema": "https:\/\/unpkg/);
+    // none at all
+    expect(schemaAdvice(undefined, local)).toMatch(/no "\$schema".*add "\$schema": ".\/node_modules/);
+    // the project's own choice (scanboard's repository points at its working copy)
+    expect(schemaAdvice('./config.schema.json', local)).toBeUndefined();
+    expect(schemaAdvice(42, local)).toBeUndefined();
   });
 
   it('allowlist globs: literal but for * and **, from any folder, the tree and inside the image', () => {

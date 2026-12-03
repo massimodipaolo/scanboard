@@ -19,7 +19,18 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { codeqlLanguages } from './codeql-languages.mjs';
-import { CONFIG_FILE, DEFAULTS, detectProjects, findRoot, loadProject, repositoryFiles, SUPPRESSIONS_FILE } from './config.mjs';
+import {
+  CONFIG_FILE,
+  DEFAULTS,
+  detectProjects,
+  findRoot,
+  installedIn,
+  loadProject,
+  repositoryFiles,
+  SCANBOARD_VERSION,
+  schemaUrl,
+  SUPPRESSIONS_FILE,
+} from './config.mjs';
 
 const USAGE = `Usage: scanboard init [--skill | --plugin] [--data-dir <folder>]
 
@@ -60,11 +71,9 @@ const read = (f: string) => (existsSync(join(root, f)) ? readFileSync(join(root,
 const indentOf = (text: string) => /^\{\r?\n([ \t]+)"/.exec(text)?.[1] ?? '  ';
 const eol = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
 
-const version = (JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as { version: string }).version;
+const version = SCANBOARD_VERSION;
 /** scanboard installed in this project (a dev dependency): run as `pnpm security`, schemas from node_modules */
-const installedHere = existsSync(join(root, 'node_modules', '@websolutespa', 'scanboard', 'package.json'));
-const schemaUrl = (file: string) =>
-  installedHere ? `./node_modules/@websolutespa/scanboard/${file}` : `https://unpkg.com/@websolutespa/scanboard@${version}/${file}`;
+const installedHere = installedIn(root);
 const hasPackageJson = existsSync(join(root, 'package.json'));
 /** the package manager of the root's lockfile (pnpm without one): its commands in what init writes and prints */
 const manager =
@@ -107,7 +116,7 @@ if (!read(CONFIG_FILE)) {
   const left = [...(noImage ? ['scout'] : []), ...(noCodeql ? ['codeql'] : [])];
   const checks: string[] = DEFAULTS.checks.filter((c) => !left.includes(c)).map((c) => (trivy && c === 'scout' ? 'trivy' : c));
   const config = {
-    $schema: schemaUrl('config.schema.json'),
+    $schema: schemaUrl(root, 'config.schema.json'),
     dataDir,
     ...(projects.length ? { projects } : {}),
     ...(left.length || trivy ? { checks } : {}),
@@ -143,7 +152,7 @@ if (!ignored) {
 if (!read(SUPPRESSIONS_FILE)) {
   writeFileSync(
     join(root, SUPPRESSIONS_FILE),
-    `${JSON.stringify({ $schema: schemaUrl('suppressions.schema.json'), suppressions: [] }, null, 2)}\n`,
+    `${JSON.stringify({ $schema: schemaUrl(root, 'suppressions.schema.json'), suppressions: [] }, null, 2)}\n`,
   );
   done.push(`${SUPPRESSIONS_FILE}: created (an accepted finding goes here, with its reason)`);
 }

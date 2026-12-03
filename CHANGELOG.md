@@ -9,6 +9,11 @@
   image's included. `rules` limits an entry to the gitleaks rules named (gitleaks' `targetRules`): a false positive of
   `generic-api-key` in the build output is skipped while own secrets are still searched there. `paths` (regular
   expressions) is now optional, one of the two required.
+- **`doctor` checks each file's `$schema`.** With scanboard installed in the project, `scanboard.config.json` and
+  `scanboard.suppressions.json` should read the schema from `node_modules`, which follows every update; `doctor`
+  notes a pinned unpkg URL left from an `init` run before the dev dependency was added, a pin to another version
+  when scanboard isn't installed there, and a missing `$schema`, each with the line to use. A note: it doesn't change
+  the exit code. A `$schema` scanboard didn't write is left alone.
 
 ### Changed
 

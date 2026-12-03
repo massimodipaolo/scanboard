@@ -15,6 +15,42 @@ import { isTestProject } from './dotnet.mjs';
 export const CONFIG_FILE = 'scanboard.config.json';
 export const SUPPRESSIONS_FILE = 'scanboard.suppressions.json';
 
+/** This scanboard's version, from its package.json (one folder up from src/ and dist/ alike). */
+export const SCANBOARD_VERSION = (JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as { version: string })
+  .version;
+
+/** scanboard installed in this project (a dev dependency), not only run through npx or a global install. */
+export const installedIn = (root: string) => existsSync(join(root, 'node_modules', '@websolutespa', 'scanboard', 'package.json'));
+
+/**
+ * The `$schema` a project's file should carry: from node_modules when scanboard is installed in the project (it follows
+ * every update), otherwise from unpkg, pinned to this version.
+ */
+export const schemaUrl = (root: string, file: 'config.schema.json' | 'suppressions.schema.json') =>
+  installedIn(root)
+    ? `./node_modules/@websolutespa/scanboard/${file}`
+    : `https://unpkg.com/@websolutespa/scanboard@${SCANBOARD_VERSION}/${file}`;
+
+/**
+ * What to change in a file's `$schema`, if anything: undefined when it's the expected one, or one scanboard didn't write
+ * (another path or URL is the project's choice). Advice when it's missing, or scanboard's but stale: a pinned unpkg
+ * URL of another version, unpkg though scanboard is installed here, or node_modules though it no longer is.
+ */
+export function schemaAdvice(current: unknown, expected: string): string | undefined {
+  if (current === expected) return undefined;
+  const pin = /^https:\/\/unpkg\.com\/@websolutespa\/scanboard@([^/]+)\//;
+  const fix = `"$schema": "${expected}"`;
+  if (current === undefined) return `no "$schema", so your editor neither completes nor checks it: add ${fix}`;
+  if (typeof current !== 'string') return undefined;
+  const pinned = pin.exec(current)?.[1];
+  if (expected.startsWith('./node_modules/') && pinned)
+    return `"$schema" is pinned to ${pinned} on unpkg, but scanboard is installed here: ${fix} follows every update`;
+  if (pinned && pin.test(expected)) return `"$schema" is pinned to ${pinned}, this scanboard is ${SCANBOARD_VERSION}: ${fix}`;
+  if (current.startsWith('./node_modules/@websolutespa/scanboard/'))
+    return `"$schema" reads node_modules, but scanboard isn't installed here: ${fix}`;
+  return undefined;
+}
+
 export const ALL_CHECKS = ['audit', 'eol', 'scout', 'trivy', 'secrets', 'semgrep', 'codeql'] as const;
 /** trivy is the alternative to scout a project chooses in "checks": both would report the image's CVEs twice */
 export const DEFAULT_CHECKS = ALL_CHECKS.filter((c) => c !== 'trivy');
