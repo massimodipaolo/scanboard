@@ -233,7 +233,7 @@ function sbomOf(p: ProjectSpec): { bom: CdxBom; note?: string } | string {
 }
 
 if (!project.projects.length) {
-  console.error('No project to describe: none detected, and "projects" in scanboard.config.json lists none.');
+  console.error('No project to describe: none detected, and "projects" in scanboard.json lists none.');
   process.exit(2);
 }
 mkdirSync(outDir, { recursive: true });

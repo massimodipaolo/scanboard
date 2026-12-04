@@ -152,8 +152,8 @@ describe('scanboard tool gitleaks: arguments', () => {
     expect(existsSync(join(repo, '.scanboard'))).toBe(false);
   });
 
-  it('a broken scanboard.config.json: exit 2 with the problem', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': '{ "gitleaks": { "allowlists": [{ "description": "x" }] } }' });
+  it('a broken scanboard.json: exit 2 with the problem', async () => {
+    const repo = tempRepo({ 'scanboard.json': '{ "gitleaks": { "allowlists": [{ "description": "x" }] } }' });
     fakeTools(...gitleaks());
     const r = await run(repo, ['tree']);
     expect(r.code).toBe(2);
@@ -267,7 +267,7 @@ describe('scanboard tool gitleaks: a clean run', () => {
   });
 
   it('not a git repository: the tree is scanned, the report has no commit', async () => {
-    const dir = tempDir({ 'scanboard.config.json': '{}' });
+    const dir = tempDir({ 'scanboard.json': '{}' });
     fakeTools(...gitleaks());
     const r = await run(dir, ['tree']);
     expect(r.code).toBe(0);
@@ -313,7 +313,7 @@ describe('scanboard tool gitleaks: the tree allowlists', () => {
 
   it('the config allowlists: paths, files (globs) and rules, in the tree and the image; the report says which rules', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': JSON.stringify({
+      'scanboard.json': JSON.stringify({
         image: { name: 'web:test' },
         gitleaks: {
           allowlists: [
@@ -357,7 +357,7 @@ describe('scanboard tool gitleaks: the tree allowlists', () => {
 
   it('php and dotnet projects: vendor/, bin/ and obj/ only under them; any vendor/ in the image', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': JSON.stringify({
+      'scanboard.json': JSON.stringify({
         image: { name: 'web:test' },
         projects: [
           { type: 'php', path: '.' },
@@ -551,9 +551,9 @@ describe('scanboard tool gitleaks: own secrets', () => {
     expect(existsSync(join(repo, '.scanboard', 'gitleaks', 'config.toml'))).toBe(false);
   });
 
-  it('envFiles in scanboard.config.json: those files only', async () => {
+  it('envFiles in scanboard.json: those files only', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': JSON.stringify({ envFiles: ['secrets/app.env'] }),
+      'scanboard.json': JSON.stringify({ envFiles: ['secrets/app.env'] }),
       '.env': 'API_KEY=fake-not-read-0007\n',
       'secrets/app.env': 'APP_SECRET=fake-read-0008\n',
     });
@@ -746,7 +746,7 @@ describe('scanboard tool gitleaks: folder patterns', () => {
   // folder, and vendor/, bin/ and obj/ under php and dotnet projects in subfolders, were scanned after all
   it('match either slash after the folder', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': JSON.stringify({
+      'scanboard.json': JSON.stringify({
         projects: [
           { type: 'php', path: 'apps/shop' },
           { type: 'dotnet', path: 'api/Api.csproj' },

@@ -2,7 +2,7 @@
  * `scanboard doctor` (src/doctor.mts), run in a temporary repository with every tool faked (test/harness.mts): what
  * it reports for each tool present, missing or too old, per project type, for the image and CodeQL, and its exit code.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeTools, runScript, tempDir, tempRepo, tool, type Handler } from './harness.mjs';
@@ -47,12 +47,12 @@ const line = (out: string, what: string) =>
 /** The warn and fail lines: none when doctor says Ready. */
 const problems = (out: string) => out.split('\n').filter((l) => /^[⚠✖] /.test(l));
 
-const config = (o: object) => JSON.stringify({ $schema: './config.schema.json', ...o });
+const config = (o: object) => JSON.stringify({ $schema: './scanboard.schema.json', ...o });
 
 describe('scanboard doctor', () => {
   it('everything there: ready, exit 0', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': config({ projects: [{ type: 'node', path: '.' }], image: { name: 'web:latest' } }),
+      'scanboard.json': config({ projects: [{ type: 'node', path: '.' }], image: { name: 'web:latest' } }),
       'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
       'package.json': '{}',
       Dockerfile: 'FROM node:24-alpine\n',
@@ -62,7 +62,7 @@ describe('scanboard doctor', () => {
     const r = await doctor(repo, { CODEQL: join(tempDir(), 'codeql', 'codeql') });
     // first, the version the lines are about
     expect(r.out.split('\n')[0]).toMatch(/^✔ scanboard +\d+\.\d+\.\d+$/);
-    expect(line(r.out, 'config')).toMatch(/✔ config +scanboard\.config\.json valid/);
+    expect(line(r.out, 'config')).toMatch(/✔ config +scanboard.json valid/);
     expect(line(r.out, 'data folder')).toMatch(/\.scanboard\/ is git-ignored/);
     expect(line(r.out, 'projects')).toMatch(/node \.$/);
     expect(line(r.out, 'pnpm')).toMatch(/✔ pnpm +10\.12\.1/);
@@ -80,7 +80,7 @@ describe('scanboard doctor', () => {
     fakeTools(); // every tool but git: not found
     const r = await doctor(repo);
     expect(r.code).toBe(1);
-    expect(line(r.out, 'config')).toMatch(/no scanboard\.config\.json: defaults/);
+    expect(line(r.out, 'config')).toMatch(/no scanboard.json: defaults/);
     expect(line(r.out, 'data folder')).toMatch(/✖ .*not git-ignored: add \/\.scanboard\/ to \.gitignore/);
     expect(line(r.out, 'projects')).toMatch(/detected/);
     expect(line(r.out, 'pnpm')).toMatch(/✖ .*the audit check needs it/);
@@ -91,7 +91,7 @@ describe('scanboard doctor', () => {
   });
 
   it('a config that is not valid: the problem, and the tool checks with the defaults', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': '{ "dataDirr": "x" }' });
+    const repo = tempRepo({ 'scanboard.json': '{ "dataDirr": "x" }' });
     fakeTools(...allTools());
     const r = await doctor(repo);
     expect(line(r.out, 'config')).toMatch(/✖ config +.*unknown setting "dataDirr"/);
@@ -100,7 +100,7 @@ describe('scanboard doctor', () => {
 
   it('projects of every kind: the tool each needs, too old or missing', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': config({
+      'scanboard.json': config({
         checks: ['audit', 'codeql', 'secrets'],
         projects: [
           { type: 'node', path: 'npm-app' },
@@ -151,7 +151,7 @@ describe('scanboard doctor', () => {
 
   it('the same tools, recent enough: ok', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': config({
+      'scanboard.json': config({
         checks: ['audit'],
         projects: [
           { type: 'node', path: 'npm-app' },
@@ -188,7 +188,7 @@ describe('scanboard doctor', () => {
   });
 
   it('the image: scout and trivy both, no Dockerfile, not built, the legacy tag, the Trivy cache', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config({ checks: ['scout', 'trivy', 'secrets'] }), '.gitignore': '/.scanboard/\n' });
+    const repo = tempRepo({ 'scanboard.json': config({ checks: ['scout', 'trivy', 'secrets'] }), '.gitignore': '/.scanboard/\n' });
     fakeTools(
       tool('docker', { status: 1 }, (a) => a[0] === 'scout' || a[0] === 'volume' || a[0] === 'image'),
       ...allTools(),
@@ -224,7 +224,7 @@ describe('scanboard doctor', () => {
 
   it('projects configured but changed since: the drift', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': config({ projects: [{ type: 'node', path: 'gone' }] }),
+      'scanboard.json': config({ projects: [{ type: 'node', path: 'gone' }] }),
       'web/package.json': '{}',
       '.gitignore': '/.scanboard/\n',
     });
@@ -235,14 +235,27 @@ describe('scanboard doctor', () => {
 
   it('$schema: a note with the line to use', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': JSON.stringify({ $schema: 'https://unpkg.com/@websolutespa/scanboard@0.1.0/config.schema.json' }),
-      'scanboard.suppressions.json': JSON.stringify({ suppressions: [] }),
+      'scanboard.json': JSON.stringify({ $schema: 'https://unpkg.com/@websolutespa/scanboard@0.1.0/scanboard.schema.json' }),
       '.gitignore': '/.scanboard/\n',
     });
     fakeTools(...allTools());
     const r = await doctor(repo);
-    expect(r.out).toMatch(/ℹ schema +scanboard\.config\.json: "\$schema" is pinned to 0\.1\.0/);
-    expect(r.out).toMatch(/ℹ schema +scanboard\.suppressions\.json: no "\$schema"/);
+    expect(r.out).toMatch(/ℹ schema +scanboard.json: "\$schema" is pinned to 0\.1\.0/);
+    // none: what to add; no file at all (the defaults): nothing to say
+    writeFileSync(join(repo, 'scanboard.json'), JSON.stringify({ suppressions: [] }));
+    expect((await doctor(repo)).out).toMatch(/ℹ schema +scanboard\.json: no "\$schema"/);
+    rmSync(join(repo, 'scanboard.json'));
+    expect((await doctor(repo)).out).not.toMatch(/schema/);
+  });
+
+  it('the files scanboard.json replaced: a failed config line, saying what to do', async () => {
+    const repo = tempRepo({ 'scanboard.config.json': '{}', 'scanboard.suppressions.json': '{"suppressions":[]}' });
+    fakeTools(...allTools());
+    const r = await doctor(repo);
+    expect(line(r.out, 'config')).toMatch(
+      /✖ config +scanboard\.config\.json and scanboard\.suppressions\.json: no longer read\. scanboard\.json holds the settings/,
+    );
+    expect(r.code).toBe(1);
   });
 
   it('--data-dir outside the project: nothing to git-ignore', async () => {
@@ -272,10 +285,10 @@ describe('scanboard doctor', () => {
     expect(line((await doctor(repo, { CODEQL: join(repo, 'cq', 'codeql') })).out, 'codeql ')).toMatch(/✖ .*doesn't start: broken install$/);
 
     // a found install on Windows (where.exe) or elsewhere (which), or none and not needed
-    const noCodeql = tempRepo({ 'scanboard.config.json': config({ checks: ['audit'] }), '.gitignore': '/.scanboard/\n' });
+    const noCodeql = tempRepo({ 'scanboard.json': config({ checks: ['audit'] }), '.gitignore': '/.scanboard/\n' });
     fakeTools(...allTools());
     expect(line((await doctor(noCodeql)).out, 'codeql ')).toMatch(/not needed, codeql isn't in "checks"/);
-    const php = tempRepo({ 'scanboard.config.json': config({ projects: [{ type: 'php', path: '.' }] }), '.gitignore': '/.scanboard/\n' });
+    const php = tempRepo({ 'scanboard.json': config({ projects: [{ type: 'php', path: '.' }] }), '.gitignore': '/.scanboard/\n' });
     expect(line((await doctor(php)).out, 'codeql ')).toMatch(/no project in a language it analyzes here/);
   });
 
@@ -283,7 +296,7 @@ describe('scanboard doctor', () => {
     const repo = tempRepo({ '.gitignore': '/.scanboard/\n' });
     mkdirSync(join(repo, '.scanboard', 'security'), { recursive: true });
     writeFileSync(join(repo, '.scanboard', 'security', 'eol-catalogue.json'), JSON.stringify({ fetchedAt: Date.UTC(2026, 11, 1) }));
-    writeFileSync(join(repo, 'scanboard.config.json'), config({}));
+    writeFileSync(join(repo, 'scanboard.json'), config({}));
     fakeTools(...allTools());
     expect(line((await doctor(repo)).out, 'eol')).toMatch(/endoflife\.date catalogue of 2026-12-01/);
   });

@@ -433,7 +433,7 @@ describe('python', () => {
     const repo = tempRepo({
       'py/Pipfile': '',
       'py/Pipfile.lock': sample('Pipfile.lock.sample'),
-      'scanboard.config.json': configured({ type: 'python', path: 'py' }),
+      'scanboard.json': configured({ type: 'python', path: 'py' }),
     });
     fakeTools(pipAudit({ status: 0 }), ...versions);
     expect((await scan(repo, ['audit'])).code).toBe(1);
@@ -511,7 +511,7 @@ describe('python', () => {
   });
 
   it('nothing to audit, pip-audit missing, pip-audit writing no report', async () => {
-    const empty = tempRepo({ 'scanboard.config.json': configured({ type: 'python', path: 'svc' }) });
+    const empty = tempRepo({ 'scanboard.json': configured({ type: 'python', path: 'svc' }) });
     fakeTools();
     expect((await scan(empty, ['audit'])).code).toBe(2);
     expect(audit(empty)).toMatchObject({
@@ -556,7 +556,7 @@ describe('php', () => {
   });
 
   it('no composer.lock, Composer missing, no JSON, a report that is not one, composer.lock not JSON', async () => {
-    const repo = tempRepo({ 'web/composer.json': '{}', 'scanboard.config.json': configured({ type: 'php', path: 'web' }) });
+    const repo = tempRepo({ 'web/composer.json': '{}', 'scanboard.json': configured({ type: 'php', path: 'web' }) });
     const reason = async (handlers: Handler[]) => {
       fakeTools(...handlers);
       expect((await scan(repo, ['audit'])).code).toBe(2);
@@ -615,7 +615,7 @@ describe('dotnet', () => {
   ];
 
   it('dotnet restore, then list package --vulnerable: test projects told apart, OSV for the fixed versions', async () => {
-    const repo = tempRepo({ ...sln, 'scanboard.config.json': configured({ type: 'dotnet', path: 'Shop.slnx' }) });
+    const repo = tempRepo({ ...sln, 'scanboard.json': configured({ type: 'dotnet', path: 'Shop.slnx' }) });
     fakeTools(...dotnetTools(repo));
     expect((await scan(repo, ['audit'])).code).toBe(1);
     expect(
@@ -638,12 +638,12 @@ describe('dotnet', () => {
   });
 
   it('the project gone, the SDK missing, restore failing, no report: the project not audited', async () => {
-    const gone = tempRepo({ 'scanboard.config.json': configured({ type: 'dotnet', path: 'api/Api.csproj' }) });
+    const gone = tempRepo({ 'scanboard.json': configured({ type: 'dotnet', path: 'api/Api.csproj' }) });
     fakeTools();
     expect((await scan(gone, ['audit'])).code).toBe(2);
     expect(audit(gone)).toMatchObject({ reason: 'dotnet api/Api.csproj: not found', target: 'NuGet packages of api/Api.csproj' });
 
-    const repo = tempRepo({ ...sln, 'scanboard.config.json': configured({ type: 'dotnet', path: 'Shop.slnx' }) });
+    const repo = tempRepo({ ...sln, 'scanboard.json': configured({ type: 'dotnet', path: 'Shop.slnx' }) });
     const reason = async (handlers: Handler[]) => {
       fakeTools(...handlers);
       expect((await scan(repo, ['audit'])).code).toBe(2);

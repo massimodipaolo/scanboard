@@ -10,7 +10,7 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src src
 RUN pnpm build
 
-# what npm would install: the compiled CLI, the schemas and the skill; no runtime dependencies
+# what npm would install: the compiled CLI, the schema and the skill; no runtime dependencies
 FROM node:26-alpine
 # the OS fixes Alpine published after the node image was built; and node only: npm (with its own dependencies) would
 # ship unused, and Scout would report its CVEs
@@ -18,7 +18,7 @@ RUN apk upgrade --no-cache \
   && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /app
 ENV NODE_ENV=production
-COPY package.json config.schema.json suppressions.schema.json README.md LICENSE ./
+COPY package.json scanboard.schema.json README.md LICENSE ./
 COPY plugins/scanboard/skills plugins/scanboard/skills
 COPY --from=build /app/dist dist
 USER node

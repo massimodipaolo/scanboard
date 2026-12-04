@@ -2,13 +2,13 @@
  * `scanboard init [--skill] [--plugin]`: sets up the repository scanboard is run in. Only ever adds: an existing file
  * is extended or left alone, never overwritten (except the skill copy, which scanboard owns).
  *
- *   scanboard.config.json        settings: the data folder (git-ignored: added to .gitignore), the projects detected
- *   scanboard.suppressions.json  accepted findings, with their reasons
+ *   scanboard.json               settings: the data folder (git-ignored: added to .gitignore), the projects detected;
+ *                                "suppressions", the accepted findings with their reasons (an empty list to start)
  *   package.json                 "security": "scanboard", when scanboard is installed in the project
  *
  * Installed in the project (a dev dependency), scanboard runs as `pnpm security` (`npx scanboard` in an npm project)
- * and its schemas are read from node_modules; otherwise (a repository without Node, or run through npx) the VS Code entries use
- * `npx -y @websolutespa/scanboard@<this version>` and the schemas a URL pinned to this version.
+ * and its schema is read from node_modules; otherwise (a repository without Node, or run through npx) the VS Code entries use
+ * `npx -y @websolutespa/scanboard@<this version>` and the schema a URL pinned to this version.
  *   .env.example                 the optional SEMGREP_APP_TOKEN
  *   .vscode/launch.json          Run and Debug entries: created if missing, else printed to paste (it holds comments)
  *   --skill                      copies the scanboard-fix skill to .claude/skills/
@@ -25,11 +25,11 @@ import {
   detectProjects,
   findRoot,
   installedIn,
+  legacyProblem,
   loadProject,
   repositoryFiles,
   SCANBOARD_VERSION,
   schemaUrl,
-  SUPPRESSIONS_FILE,
 } from './config.mjs';
 
 const USAGE = `Usage: scanboard init [--skill | --plugin] [--data-dir <folder>]
@@ -64,6 +64,12 @@ if (opts.skill && opts.plugin) {
 }
 
 const root = findRoot();
+// before writing anything: a new scanboard.json beside the files it replaced would leave their content unread
+const legacy = legacyProblem(root);
+if (legacy) {
+  console.error(legacy);
+  process.exit(2);
+}
 const done: string[] = [];
 const todo: string[] = [];
 const read = (f: string) => (existsSync(join(root, f)) ? readFileSync(join(root, f), 'utf8') : undefined);
@@ -72,7 +78,7 @@ const indentOf = (text: string) => /^\{\r?\n([ \t]+)"/.exec(text)?.[1] ?? '  ';
 const eol = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
 
 const version = SCANBOARD_VERSION;
-/** scanboard installed in this project (a dev dependency): run as `pnpm security`, schemas from node_modules */
+/** scanboard installed in this project (a dev dependency): run as `pnpm security`, the schema from node_modules */
 const installedHere = installedIn(root);
 const hasPackageJson = existsSync(join(root, 'package.json'));
 /** the package manager of the root's lockfile (pnpm without one): its commands in what init writes and prints */
@@ -102,7 +108,7 @@ const runCommand = installedHere && hasPackageJson ? MANAGER.run : `npx -y @webs
 const dockerCli = () => spawnSync('docker', ['--version'], { encoding: 'utf8' }).status === 0;
 const scoutPlugin = () => spawnSync('docker', ['scout', 'version'], { encoding: 'utf8' }).status === 0;
 
-// ---------- scanboard.config.json
+// ---------- scanboard.json: an existing one is left as it is ("suppressions" is optional there)
 if (!read(CONFIG_FILE)) {
   const dataDir = opts['data-dir'] ?? DEFAULTS.dataDir;
   // written once, so runs are predictable and the list can be edited; doctor warns when the repository changes
@@ -116,15 +122,17 @@ if (!read(CONFIG_FILE)) {
   const left = [...(noImage ? ['scout'] : []), ...(noCodeql ? ['codeql'] : [])];
   const checks: string[] = DEFAULTS.checks.filter((c) => !left.includes(c)).map((c) => (trivy && c === 'scout' ? 'trivy' : c));
   const config = {
-    $schema: schemaUrl(root, 'config.schema.json'),
+    $schema: schemaUrl(root),
     dataDir,
     ...(projects.length ? { projects } : {}),
     ...(left.length || trivy ? { checks } : {}),
+    // last: the part that grows
+    suppressions: [],
   };
   writeFileSync(join(root, CONFIG_FILE), `${JSON.stringify(config, null, 2)}\n`);
   const found = projects.length ? `projects ${projects.map((p) => `${p.type} ${p.path}`).join(', ')}` : 'no project detected';
   done.push(
-    `${CONFIG_FILE}: created (dataDir ${dataDir}; ${found}${noImage ? '; no Dockerfile, so scout is left out of "checks": add it when there is one' : ''}${trivy ? '; no Docker Scout plugin, so trivy reads the image instead' : ''}${noCodeql ? '; CodeQL has no PHP, so codeql is left out of "checks" (Semgrep covers PHP)' : ''}; every other setting has a default, see the README)`,
+    `${CONFIG_FILE}: created (dataDir ${dataDir}; ${found}${noImage ? '; no Dockerfile, so scout is left out of "checks": add it when there is one' : ''}${trivy ? '; no Docker Scout plugin, so trivy reads the image instead' : ''}${noCodeql ? '; CodeQL has no PHP, so codeql is left out of "checks" (Semgrep covers PHP)' : ''}; an accepted finding goes in "suppressions", with its reason; every other setting has a default, see the README)`,
   );
 }
 let project;
@@ -146,15 +154,6 @@ if (!ignored) {
     `${gi}${gi && !gi.endsWith('\n') ? nl : ''}${nl}# scanboard: scanner output (databases, reports)${nl}/${dataDir}/${nl}`,
   );
   done.push(`.gitignore: /${dataDir}/ added`);
-}
-
-// ---------- scanboard.suppressions.json
-if (!read(SUPPRESSIONS_FILE)) {
-  writeFileSync(
-    join(root, SUPPRESSIONS_FILE),
-    `${JSON.stringify({ $schema: schemaUrl(root, 'suppressions.schema.json'), suppressions: [] }, null, 2)}\n`,
-  );
-  done.push(`${SUPPRESSIONS_FILE}: created (an accepted finding goes here, with its reason)`);
 }
 
 // ---------- package.json script: only when the script can find scanboard (installed in the project)

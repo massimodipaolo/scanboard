@@ -153,7 +153,7 @@ describe('scanboard tool codeql: usage errors', () => {
   });
 
   it('a config that is not valid: exit 2 before anything', async () => {
-    const { run, data } = setup({ 'scanboard.config.json': '{ "nope": 1 }' });
+    const { run, data } = setup({ 'scanboard.json': '{ "nope": 1 }' });
     fakeTools(fakeCodeql());
     const r = await run();
     expect(r.code).toBe(2);
@@ -162,7 +162,7 @@ describe('scanboard tool codeql: usage errors', () => {
   });
 
   it('only projects in a language CodeQL does not analyze: exit 2, saying which', async () => {
-    const { run } = setup({ 'scanboard.config.json': config({ projects: [{ type: 'php', path: 'site' }] }) });
+    const { run } = setup({ 'scanboard.json': config({ projects: [{ type: 'php', path: 'site' }] }) });
     fakeTools(fakeCodeql());
     const r = await run();
     expect(r.code).toBe(2);
@@ -183,7 +183,7 @@ describe('scanboard tool codeql: usage errors', () => {
 describe('scanboard tool codeql: a scan', () => {
   it('one database per language of the projects: the commands, the files, the findings, exit 1', async () => {
     const { repo, cli, data, run, codeqlCalls } = setup({
-      'scanboard.config.json': config({
+      'scanboard.json': config({
         projects: [
           { type: 'node', path: 'web' },
           { type: 'python', path: 'py' },
@@ -337,7 +337,7 @@ describe('scanboard tool codeql: a scan', () => {
 
   it('unchanged sources: the database reused; a change rebuilds only the languages whose sources it touches', async () => {
     const { repo, run, codeqlCalls } = setup({
-      'scanboard.config.json': config({
+      'scanboard.json': config({
         projects: [
           { type: 'node', path: '.' },
           { type: 'python', path: 'py' },
@@ -448,7 +448,7 @@ describe('scanboard tool codeql: a scan', () => {
   });
 
   it('codeql.packCheckDays from the config', async () => {
-    const { run, data } = setup({ 'package.json': '{}', 'scanboard.config.json': config({ codeql: { packCheckDays: 30 } }) });
+    const { run, data } = setup({ 'package.json': '{}', 'scanboard.json': config({ codeql: { packCheckDays: 30 } }) });
     mkdirSync(join(data, 'javascript'), { recursive: true });
     writeFileSync(join(data, 'javascript', 'query-pack.json'), JSON.stringify({ checkedAt: Date.now() - 20 * 86_400_000 }));
     fakeTools(fakeCodeql({ installed: ['javascript'] }));

@@ -1,8 +1,8 @@
 /**
- * scanboard.config.json (src/config.mts): defaults for a Next.js + pnpm + Docker project, every setting checked, an
+ * scanboard.json (src/config.mts): defaults for a Next.js + pnpm + Docker project, every setting checked, an
  * unknown key reported (a typo must not silently fall back to a default), env files and image names derived safely.
  */
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -14,8 +14,10 @@ import {
   defaultsFor,
   detectProjects,
   envFilesOf,
+  findRoot,
   globToRegex,
   legacyImageName,
+  legacyProblem,
   loadProject,
   normalizePath,
   parseConfig,
@@ -25,7 +27,7 @@ import {
   tmpDataDir,
 } from '../src/config.mjs';
 
-describe('scanboard.config.json', () => {
+describe('scanboard.json', () => {
   it('nothing set: the defaults', () => {
     expect(parseConfig({})).toEqual(DEFAULTS);
     expect(DEFAULTS.checks).toEqual(['audit', 'eol', 'scout', 'secrets', 'semgrep', 'codeql']);
@@ -37,7 +39,7 @@ describe('scanboard.config.json', () => {
 
   it('a full config: each setting taken, checks kept in the standard order', () => {
     const c = parseConfig({
-      $schema: './node_modules/@websolutespa/scanboard/config.schema.json',
+      $schema: './node_modules/@websolutespa/scanboard/scanboard.schema.json',
       dataDir: '.data\\',
       checks: ['codeql', 'audit'],
       image: {
@@ -83,6 +85,30 @@ describe('scanboard.config.json', () => {
     expect(() => parseConfig([])).toThrow(/must be a JSON object/);
   });
 
+  it('suppressions: kept as written, an entry checked only by the report; not a list of entries, refused', () => {
+    const entries = [
+      { id: 'codeql-1a2b3c4d', reason: 'reads our own config file, never user input', expires: '2027-03-01' },
+      // invalid, but its problem is the report's to list (applySuppressions), not a reason to stop the scan
+      { id: 'nope', reason: 'x' },
+    ];
+    expect(parseConfig({ suppressions: entries }).suppressions).toEqual(entries);
+    expect(parseConfig({ suppressions: [] }).suppressions).toEqual([]);
+    for (const bad of [{}, 'all', ['codeql-1a2b3c4d'], [null], [[]]])
+      expect(() => parseConfig({ suppressions: bad })).toThrow(
+        /^scanboard\.json: "suppressions" must be a list of entries \(\{ "id", "reason", "expires" \}\)$/,
+      );
+  });
+
+  it('the schema: every setting parseConfig knows, suppressions included', () => {
+    const schema = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'scanboard.schema.json'), 'utf8')) as {
+      title: string;
+      properties: Record<string, { items?: { required?: string[] } }>;
+    };
+    expect(schema.title).toBe('scanboard.json');
+    expect(Object.keys(schema.properties).sort()).toEqual(['$schema', ...Object.keys(DEFAULTS), 'envFiles', 'projects'].sort());
+    expect(schema.properties.suppressions.items?.required).toEqual(['id', 'reason']);
+  });
+
   it('env files: every .env* in the root but examples, unless configured', () => {
     const names = [
       '.env',
@@ -122,8 +148,8 @@ describe('scanboard.config.json', () => {
   });
 
   it('$schema advice: node_modules once installed, unpkg pinned to this version otherwise, a custom one left alone', () => {
-    const local = './node_modules/@websolutespa/scanboard/config.schema.json';
-    const unpkg = (v: string) => `https://unpkg.com/@websolutespa/scanboard@${v}/config.schema.json`;
+    const local = './node_modules/@websolutespa/scanboard/scanboard.schema.json';
+    const unpkg = (v: string) => `https://unpkg.com/@websolutespa/scanboard@${v}/scanboard.schema.json`;
     const pinned = unpkg(SCANBOARD_VERSION);
     // as expected
     expect(schemaAdvice(local, local)).toBeUndefined();
@@ -140,7 +166,7 @@ describe('scanboard.config.json', () => {
     // none at all
     expect(schemaAdvice(undefined, local)).toMatch(/no "\$schema".*add "\$schema": ".\/node_modules/);
     // the project's own choice (scanboard's repository points at its working copy)
-    expect(schemaAdvice('./config.schema.json', local)).toBeUndefined();
+    expect(schemaAdvice('./scanboard.schema.json', local)).toBeUndefined();
     expect(schemaAdvice(42, local)).toBeUndefined();
   });
 
@@ -350,6 +376,59 @@ describe('the data folder', () => {
 
   it("--data-dir can't be the project's folder itself", () => {
     expect(() => project((root) => root)).toThrow(/project's folder itself/);
+  });
+});
+
+describe('one file: scanboard.json', () => {
+  const folder = (files: Record<string, string>) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'scanboard-files-')));
+    for (const [f, text] of Object.entries(files)) writeFileSync(join(root, f), text);
+    return root;
+  };
+
+  it('its suppressions loaded with the settings; none: an empty list', () => {
+    const entry = { id: 'semgrep-1a2b3c4d', reason: 'a constant format string in every caller' };
+    const root = folder({ 'scanboard.json': JSON.stringify({ dataDir: 'out', suppressions: [entry] }) });
+    try {
+      expect(loadProject(root).config.suppressions).toEqual([entry]);
+      writeFileSync(join(root, 'scanboard.json'), '{}');
+      expect(loadProject(root).config.suppressions).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('the files it replaced: refused, even beside a scanboard.json, each one named', () => {
+    const root = folder({ 'scanboard.json': '{}', 'scanboard.suppressions.json': '{"suppressions":[]}' });
+    try {
+      expect(legacyProblem(root)).toBe(
+        'scanboard.suppressions.json: no longer read. scanboard.json holds the settings and, in "suppressions", the accepted findings: move its content there and delete it',
+      );
+      expect(() => loadProject(root)).toThrow(/^scanboard\.suppressions\.json: no longer read/);
+      writeFileSync(join(root, 'scanboard.config.json'), '{}');
+      expect(legacyProblem(root)).toMatch(
+        /^scanboard\.config\.json and scanboard\.suppressions\.json: .*move their content there and delete them$/,
+      );
+      rmSync(join(root, 'scanboard.config.json'));
+      rmSync(join(root, 'scanboard.suppressions.json'));
+      expect(legacyProblem(root)).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('the root: the nearest folder with scanboard.json, or with a file it replaced (to be pointed out there)', () => {
+    const root = folder({});
+    try {
+      const sub = join(root, 'a', 'b');
+      mkdirSync(sub, { recursive: true });
+      writeFileSync(join(root, 'a', 'scanboard.config.json'), '{}');
+      expect(findRoot(sub)).toBe(join(root, 'a'));
+      writeFileSync(join(sub, 'scanboard.json'), '{}');
+      expect(findRoot(sub)).toBe(sub);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

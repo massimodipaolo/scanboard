@@ -31,7 +31,7 @@ doesn't mean a secure app ([what scanboard doesn't find](#what-scanboard-doesnt-
 
 ```bash
 pnpm add -D @websolutespa/scanboard
-pnpm exec scanboard init      # config, .gitignore, suppressions file, "security" script, VS Code entries
+pnpm exec scanboard init      # scanboard.json, .gitignore, "security" script, VS Code entries
 pnpm exec scanboard doctor    # what each check needs on this machine
 pnpm security                 # every check, one report
 ```
@@ -70,7 +70,7 @@ scanboard finds the projects in the repository from the files git sees (so nothi
 | `dotnet` | a solution (`.sln`, `.slnx`), or a project file (`.csproj`, `.fsproj`, `.vbproj`) no solution covers    | the solution or project file |
 | `php`    | a folder with `composer.json` (a Laravel app with a Vite front end is a `node` and a `php` project)     | the folder                   |
 
-`init` writes what it finds into `scanboard.config.json`, so runs are predictable and the list can be edited:
+`init` writes what it finds into `scanboard.json`, so runs are predictable and the list can be edited:
 
 ```json
 "projects": [
@@ -83,7 +83,7 @@ Without `projects`, they're detected at each run. `doctor` lists them and warns 
 the list. The projects decide which audits and CodeQL languages run, and the defaults of `areas`, `codeql.pathsIgnore`
 and `semgrep.configs` (see [Configuration](#configuration)).
 
-The repository root is the nearest folder with `scanboard.config.json`, else the git top level.
+The repository root is the nearest folder with `scanboard.json`, else the git top level.
 
 ## Commands
 
@@ -91,7 +91,7 @@ The repository root is the nearest folder with `scanboard.config.json`, else the
 scanboard                     # the configured checks (default all six), in parallel; then the report
 scanboard audit scout         # some checks; the others keep their last result in the report
 scanboard --build             # rebuild the image first (scout or trivy, and the image secret scan read it)
-scanboard --report-only       # no scan: rewrite the report (after editing scanboard.suppressions.json)
+scanboard --report-only       # no scan: rewrite the report (after editing the suppressions)
 scanboard --open              # then open report.html in the browser (with a scan or --report-only)
 scanboard --fail-on high      # exit 1 only for open findings of that severity or above
 scanboard --save-baseline     # accept the current findings (at the end of a scan, or with --report-only)
@@ -193,11 +193,11 @@ doesn't undo the exposure, the key's owner must revoke and replace it. Such a fi
 
 ### Suppressions
 
-`scanboard.suppressions.json`, committed: a finding accepted on purpose, with the reason.
+`"suppressions"` in `scanboard.json`, committed: a finding accepted on purpose, with the reason.
 
 ```json
 {
-  "$schema": "./node_modules/@websolutespa/scanboard/suppressions.schema.json",
+  "$schema": "./node_modules/@websolutespa/scanboard/scanboard.schema.json",
   "suppressions": [
     {
       "id": "codeql-1a2b3c4d",
@@ -210,13 +210,18 @@ doesn't undo the exposure, the key's owner must revoke and replace it. Such a fi
 
 `reason` is required (at least a sentence); `expires` (YYYY-MM-DD) reopens the finding after that date. Entries that
 no longer match a finding are listed in the report, for cleanup; an invalid entry is ignored and listed too, without
-stopping the scan (`suppressions.schema.json` flags it in your editor first). A gitleaks false positive can also go in
+stopping the scan (`scanboard.schema.json` flags it in your editor first); a `suppressions` that isn't a list of
+entries stops it, as any setting would. A gitleaks false positive can also go in
 `.gitleaksignore` (its fingerprint), as usual.
 
 ## Configuration
 
-`scanboard.config.json` at the repository root, every setting optional (`config.schema.json` gives your editor
-completion). The defaults marked † follow the projects: below, those of a node project at the root.
+`scanboard.json` at the repository root: the settings, every one optional, and the [suppressions](#suppressions), one
+file for all scanboard keeps in a repository (`scanboard.schema.json` gives your editor completion). The defaults
+marked † follow the projects: below, those of a node project at the root.
+
+Up to 0.7.0 these were two files, `scanboard.config.json` and `scanboard.suppressions.json`. scanboard no longer reads
+them, and stops while either is still there: move their content into `scanboard.json` and delete them.
 
 | Setting                | Default                                                                    | Meaning                                                                                                                                                |
 | ---------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -34,7 +34,7 @@ export function scan(cwd: string, argv: string[] = [], env: Record<string, strin
 }
 
 /** A config file's text. */
-export const config = (o: object) => JSON.stringify({ $schema: './config.schema.json', ...o });
+export const config = (o: object) => JSON.stringify({ $schema: './scanboard.schema.json', ...o });
 
 /** The argument after `flag` in a call. */
 export const argAfter = (c: Call, flag: string) => c.args[c.args.indexOf(flag) + 1];

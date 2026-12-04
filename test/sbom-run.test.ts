@@ -130,7 +130,7 @@ describe('scanboard sbom', () => {
   it('each node lockfile: its production filter, or every package with a note', async () => {
     const pkg = sample('package.json.sample');
     const repo = tempRepo({
-      'scanboard.config.json': config([
+      'scanboard.json': config([
         { type: 'node', path: 'npm' },
         { type: 'node', path: 'shrink' },
         { type: 'node', path: 'yarn1' },
@@ -186,7 +186,7 @@ describe('scanboard sbom', () => {
     const yarn = sample('yarn1.lock.sample');
     const ws = JSON.stringify({ name: 'w', dependencies: { express: '4.17.1' } });
     const repo = tempRepo({
-      'scanboard.config.json': config([
+      'scanboard.json': config([
         { type: 'node', path: 'arr' },
         { type: 'node', path: 'obj' },
         { type: 'node', path: 'badroot' },
@@ -238,7 +238,7 @@ describe('scanboard sbom', () => {
       ],
     };
     const repo = tempRepo({
-      'scanboard.config.json': config([
+      'scanboard.json': config([
         { type: 'python', path: 'uv' },
         { type: 'python', path: 'uvbad' },
         { type: 'python', path: 'pipenv' },
@@ -296,7 +296,7 @@ describe('scanboard sbom', () => {
   });
 
   it('python: uv not installed, the error says so', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config([{ type: 'python', path: '.' }]), 'uv.lock': 'version = 1\n' });
+    const repo = tempRepo({ 'scanboard.json': config([{ type: 'python', path: '.' }]), 'uv.lock': 'version = 1\n' });
     fakeTools(syft(() => ({ bomFormat: 'CycloneDX', specVersion: '1.6', version: 1, components: [lib('a', '1.0')] })));
     const r = await sbom(repo);
     expect(r.code).toBe(0);
@@ -305,7 +305,7 @@ describe('scanboard sbom', () => {
 
   it('php: syft with the composer.lock cataloger, every package, no note', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': config([{ type: 'php', path: 'site' }]),
+      'scanboard.json': config([{ type: 'php', path: 'site' }]),
       'site/composer.json': JSON.stringify({ name: 'acme/site', require: { php: '>=8.2', 'monolog/monolog': '^3' } }),
       'site/composer.lock': '{}',
     });
@@ -329,7 +329,7 @@ describe('scanboard sbom', () => {
 
   it('.NET: dotnet restore and list, test projects left out, telemetry off; no docker', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': config([{ type: 'dotnet', path: 'src/Api/Api.csproj' }]),
+      'scanboard.json': config([{ type: 'dotnet', path: 'src/Api/Api.csproj' }]),
       'src/Api/Api.csproj': '<Project Sdk="Microsoft.NET.Sdk"></Project>',
       'tests/Api.Tests/Api.Tests.csproj': '<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>',
     });
@@ -382,7 +382,7 @@ describe('scanboard sbom', () => {
   });
 
   it('.NET: telemetry settings already in the environment are kept', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config([{ type: 'dotnet', path: 'App.sln' }]), 'App.sln': '' });
+    const repo = tempRepo({ 'scanboard.json': config([{ type: 'dotnet', path: 'App.sln' }]), 'App.sln': '' });
     let seen: string | undefined;
     fakeTools(
       tool('dotnet', (c) => {
@@ -399,7 +399,7 @@ describe('scanboard sbom', () => {
 
   it('what fails is reported, the others still written; exit 2', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': config([
+      'scanboard.json': config([
         { type: 'node', path: 'ok' },
         { type: 'node', path: 'syftfails' },
         { type: 'node', path: 'notjson' },
@@ -451,7 +451,7 @@ describe('scanboard sbom', () => {
 
   it('--out: relative to the repository root, even when started in a subfolder', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': config([{ type: 'node', path: 'apps/my app' }]),
+      'scanboard.json': config([{ type: 'node', path: 'apps/my app' }]),
       'apps/my app/package.json': sample('package.json.sample'),
     });
     fakeTools(syft());
@@ -494,7 +494,7 @@ describe('scanboard sbom', () => {
     expect(bad.code).toBe(2);
     expect(bad.err).toMatch(/Unknown option '--format'[\s\S]*Usage: scanboard sbom/);
 
-    const broken = tempRepo({ 'scanboard.config.json': JSON.stringify({ projects: 'all' }) });
+    const broken = tempRepo({ 'scanboard.json': JSON.stringify({ projects: 'all' }) });
     const b = await sbom(broken);
     expect(b.code).toBe(2);
     expect(b.err).toMatch(/"projects" must be a list/);

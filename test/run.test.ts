@@ -219,7 +219,7 @@ describe('the arguments', () => {
   });
 
   it('a config that is not valid: exit 2 before anything runs', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': '{ "checks": ["audit", "lint"] }' });
+    const repo = tempRepo({ 'scanboard.json': '{ "checks": ["audit", "lint"] }' });
     fakeTools();
     const r = await scan(repo, ['eol']);
     expect(r.code).toBe(2);
@@ -230,7 +230,7 @@ describe('the arguments', () => {
 
 describe('--report-only', () => {
   it('nothing run yet: every configured check "not run yet", the four reports written, exit 0, no tool started', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config({ checks: ['eol', 'semgrep'] }) });
+    const repo = tempRepo({ 'scanboard.json': config({ checks: ['eol', 'semgrep'] }) });
     fakeTools();
     const r = await scan(repo, ['--report-only']);
     expect(r.code).toBe(0);
@@ -251,12 +251,37 @@ describe('--report-only', () => {
     expect(calls().filter((c) => basename(c.cmd) !== 'git')).toEqual([]);
   });
 
-  it('scanboard.suppressions.json that is not JSON: exit 2, the file named', async () => {
-    const repo = tempRepo({ 'scanboard.suppressions.json': '{ suppressions: [' });
+  it('scanboard.json that is not JSON, or "suppressions" not a list of entries: exit 2, the file named', async () => {
+    const repo = tempRepo({ 'scanboard.json': '{ "suppressions": [' });
     fakeTools();
     const r = await scan(repo, ['--report-only']);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/^scanboard\.suppressions\.json is not valid JSON: /);
+    expect(r.err).toMatch(/^scanboard\.json is not valid JSON: /);
+    for (const suppressions of [{}, ['codeql-1a2b3c4d']]) {
+      writeFileSync(join(repo, 'scanboard.json'), JSON.stringify({ suppressions }));
+      const bad = await scan(repo, ['--report-only']);
+      expect(bad.code).toBe(2);
+      expect(bad.err).toBe('scanboard.json: "suppressions" must be a list of entries ({ "id", "reason", "expires" })');
+    }
+  });
+
+  it('the files scanboard.json replaced: exit 2 before anything runs, saying what to do', async () => {
+    const repo = tempRepo({ 'scanboard.suppressions.json': '{"suppressions":[]}' });
+    fakeTools();
+    const r = await scan(repo, ['--report-only']);
+    expect(r.code).toBe(2);
+    expect(r.err).toBe(
+      'scanboard.suppressions.json: no longer read. scanboard.json holds the settings and, in "suppressions", the accepted findings: move its content there and delete it',
+    );
+    expect(existsSync(security(repo))).toBe(false);
+  });
+
+  it('a scanboard.config.json left in a subfolder: still found as the root, and pointed out', async () => {
+    const repo = tempRepo({ 'web/scanboard.config.json': '{}', 'web/src/index.ts': '' });
+    fakeTools();
+    const r = await scan(join(repo, 'web', 'src'), ['--report-only']);
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/^scanboard\.config\.json: no longer read\./);
   });
 });
 
@@ -265,7 +290,7 @@ describe('eol', () => {
     const repo = tempRepo({
       'package.json': '{ "name": "web" }',
       '.nvmrc': '16\n',
-      'scanboard.config.json': config({ checks: ['eol'] }),
+      'scanboard.json': config({ checks: ['eol'] }),
       '.gitignore': '/.scanboard/\n',
     });
     write(security(repo, 'eol-catalogue.json'), cachedCatalogue(1));
@@ -352,7 +377,7 @@ describe('scout', () => {
   });
 
   it('the image from the config, recent: no note; a SARIF without a run: no tool', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config({ checks: ['scout'], image: { name: 'shop:2' } }) });
+    const repo = tempRepo({ 'scanboard.json': config({ checks: ['scout'], image: { name: 'shop:2' } }) });
     fakeTools(...docker({ sarif: { runs: [] } }));
     const r = await scan(repo, []);
     expect(r.code).toBe(0);
@@ -364,7 +389,7 @@ describe('scout', () => {
   });
 
   it('Docker not running: an error when asked for by name (exit 2), skipped when only configured (exit 0)', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config({ checks: ['scout'] }) });
+    const repo = tempRepo({ 'scanboard.json': config({ checks: ['scout'] }) });
     fakeTools();
     const named = await scan(repo, ['scout']);
     expect(named.code).toBe(2);
@@ -433,7 +458,7 @@ describe('trivy', () => {
   ];
 
   it("the image saved and scanned from the archive: Trivy's vulnerabilities, trivy.json kept, the work files removed", async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config({ checks: ['trivy'], image: { name: 'web:1' } }) });
+    const repo = tempRepo({ 'scanboard.json': config({ checks: ['trivy'], image: { name: 'web:1' } }) });
     fakeTools(...trivyTools(repo));
     const r = await scan(repo, []);
     expect(r.code).toBe(1);
@@ -453,7 +478,7 @@ describe('trivy', () => {
   });
 
   it('a report with no OS and no version: the target as it is, the pinned Trivy version', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config({ checks: ['trivy'], image: { name: 'web:1' } }) });
+    const repo = tempRepo({ 'scanboard.json': config({ checks: ['trivy'], image: { name: 'web:1' } }) });
     fakeTools(...trivyTools(repo, { report: JSON.stringify({ SchemaVersion: 2, Results: [] }) }));
     const r = await scan(repo, []);
     expect(r.code).toBe(0);
@@ -464,7 +489,7 @@ describe('trivy', () => {
   });
 
   it('no image, docker save failing, trivy failing, no report, a report that is not one: errors, exit 2', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config({ image: { name: 'web:1' } }) });
+    const repo = tempRepo({ 'scanboard.json': config({ image: { name: 'web:1' } }) });
     const reason = async (handlers: Handler[]) => {
       fakeTools(...handlers);
       const r = await scan(repo, ['trivy']);
@@ -486,7 +511,7 @@ describe('trivy', () => {
 
 describe('secrets', () => {
   it('gitleaks run on the repository and the image: the leaks, an own secret to rotate, exit 1', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config({ checks: ['secrets'], image: { name: 'web:1' } }) });
+    const repo = tempRepo({ 'scanboard.json': config({ checks: ['secrets'], image: { name: 'web:1' } }) });
     fakeTools(
       scanner('gitleaks', {
         status: 1,
@@ -556,7 +581,7 @@ describe('semgrep', () => {
   });
 
   it('Docker not running (exit 2 of the scanner): skipped when configured; another exit, no results: errors', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config({ checks: ['semgrep'] }) });
+    const repo = tempRepo({ 'scanboard.json': config({ checks: ['semgrep'] }) });
     fakeTools(scanner('semgrep', { status: 2 }));
     const skipped = await scan(repo, []);
     expect(skipped.code).toBe(0);
@@ -624,7 +649,7 @@ describe('codeql', () => {
 
   it('node, python and php: each language, PHP left to Semgrep; a language without results: an error', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': config({
+      'scanboard.json': config({
         projects: [
           { type: 'node', path: 'web' },
           { type: 'python', path: 'py' },
@@ -647,7 +672,7 @@ describe('codeql', () => {
   });
 
   it('nothing CodeQL analyzes: skipped when configured, an error by name; its CLI missing; another exit', async () => {
-    const php = tempRepo({ 'scanboard.config.json': config({ checks: ['codeql'], projects: [{ type: 'php', path: '.' }] }) });
+    const php = tempRepo({ 'scanboard.json': config({ checks: ['codeql'], projects: [{ type: 'php', path: '.' }] }) });
     fakeTools();
     expect((await scan(php, [])).code).toBe(0);
     expect(json(security(php, 'checks', 'codeql.json'))).toMatchObject({
@@ -674,7 +699,7 @@ describe('codeql', () => {
 describe('--build', () => {
   it('the image built first, with image.* from the config; scout waits for it', async () => {
     const repo = tempRepo({
-      'scanboard.config.json': config({ image: { context: 'app', dockerfile: 'Dockerfile.prod', buildArgs: ['--build-arg', 'X=1'] } }),
+      'scanboard.json': config({ image: { context: 'app', dockerfile: 'Dockerfile.prod', buildArgs: ['--build-arg', 'X=1'] } }),
     });
     const name = `${basename(repo).toLowerCase()}:latest`;
     fakeTools(
@@ -822,7 +847,7 @@ describe('the exit code, suppressions, the baseline, what changed', () => {
     await scan(repo, ['semgrep']);
     const [first, second] = json(security(repo, 'findings.json')).open.map((f: { id: string }) => f.id);
     writeFileSync(
-      join(repo, 'scanboard.suppressions.json'),
+      join(repo, 'scanboard.json'),
       JSON.stringify({
         suppressions: [
           { id: first, reason: 'the format string is a constant in every caller' },
@@ -837,7 +862,7 @@ describe('the exit code, suppressions, the baseline, what changed', () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/Open findings: 1 · suppressed: 1\n {2}semgrep-[0-9a-f]{8} /);
     expect(r.out).toContain(second);
-    expect(r.out).toContain('3 problem(s) in scanboard.suppressions.json: see the end of the report.');
+    expect(r.out).toContain('3 problem(s) in "suppressions" in scanboard.json: see the end of the report.');
     expect(r.out).toMatch(/^ {2}semgrep {2}2 finding\(s\) \(from \d{2}\/\d{2}\/\d{4}, /m);
     const findings = json(security(repo, 'findings.json'));
     expect(findings.suppressed).toEqual([
@@ -921,7 +946,7 @@ describe('the exit code, suppressions, the baseline, what changed', () => {
 
 describe('a check running in another process', () => {
   it("left to that run: exit 2, shown as running; a dead run's marker removed", async () => {
-    const repo = tempRepo({ 'scanboard.config.json': config({ checks: ['semgrep'] }) });
+    const repo = tempRepo({ 'scanboard.json': config({ checks: ['semgrep'] }) });
     const marker = security(repo, 'checks', 'semgrep.running.json');
     const startedAt = Date.now() - 5000;
     write(marker, JSON.stringify({ pid: process.pid, startedAt }));
@@ -943,12 +968,14 @@ describe('a check running in another process', () => {
   });
 
   it('a run that ends early: on its way out, its markers removed and the report rewritten; Ctrl+C exits 130', async () => {
-    const repo = tempRepo({ 'scanboard.suppressions.json': 'not json' });
+    const repo = tempRepo({});
+    // a folder where report.md goes
+    mkdirSync(security(repo, 'report.md'), { recursive: true });
     fakeTools(semgrepWrites(repo, semgrepResults([])));
     const r = await scan(repo, ['semgrep']);
     // the report can't be written when the check starts: exit 2 from inside the check
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/scanboard\.suppressions\.json is not valid JSON/);
+    expect(r.err).toMatch(/^The report can't be written: /);
     // the process ending (runScript runs its 'exit' listener): the marker goes; the report still can't be written
     const marker = security(repo, 'checks', 'semgrep.running.json');
     expect(existsSync(marker)).toBe(false);

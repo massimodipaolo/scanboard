@@ -4,7 +4,7 @@
  *   scanboard tool semgrep                                 # the default rulesets
  *   scanboard tool semgrep --config p/javascript           # other rulesets instead (repeatable)
  *
- * Rulesets: semgrep.configs in scanboard.config.json (default p/default, p/security-audit, p/owasp-top-ten,
+ * Rulesets: semgrep.configs in scanboard.json (default p/default, p/security-audit, p/owasp-top-ten,
  * p/dockerfile). Semgrep picks the files: those git tracks or would track (so no .env, node_modules, .next or the data
  * folder), minus its default ignore list (which also skips test/).
  *

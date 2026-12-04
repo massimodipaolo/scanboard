@@ -1,5 +1,6 @@
 /**
- * Where a repository's settings live: scanboard.config.json at its root (optional), merged over defaults. The projects
+ * Where a repository's settings live: scanboard.json at its root (optional), merged over defaults, with the findings
+ * accepted on purpose (its "suppressions"): one file, so scanboard adds one file to a repository. The projects
  * in the repository (node, python, dotnet, php: `projects`, else detected from the files git sees) decide the defaults that
  * depend on them: areas, the paths CodeQL skips, the Semgrep rulesets. Every scanner reads it, so a repository changes
  * behaviour here, never in the code.
@@ -13,9 +14,13 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { isTestProject } from './dotnet.mjs';
+import type { Suppression } from './findings.mjs';
 
-export const CONFIG_FILE = 'scanboard.config.json';
-export const SUPPRESSIONS_FILE = 'scanboard.suppressions.json';
+/** settings and suppressions, at the repository root */
+export const CONFIG_FILE = 'scanboard.json';
+/** the two files scanboard.json replaced: never read, so one left behind is an error, not silently ignored */
+export const LEGACY_FILES = ['scanboard.config.json', 'scanboard.suppressions.json'] as const;
+export const SCHEMA_FILE = 'scanboard.schema.json';
 
 /** This scanboard's version, from its package.json (one folder up from src/ and dist/ alike). */
 export const SCANBOARD_VERSION = (JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as { version: string })
@@ -28,10 +33,17 @@ export const installedIn = (root: string) => existsSync(join(root, 'node_modules
  * The `$schema` a project's file should carry: from node_modules when scanboard is installed in the project (it follows
  * every update), otherwise from unpkg, pinned to this version.
  */
-export const schemaUrl = (root: string, file: 'config.schema.json' | 'suppressions.schema.json') =>
+export const schemaUrl = (root: string) =>
   installedIn(root)
-    ? `./node_modules/@websolutespa/scanboard/${file}`
-    : `https://unpkg.com/@websolutespa/scanboard@${SCANBOARD_VERSION}/${file}`;
+    ? `./node_modules/@websolutespa/scanboard/${SCHEMA_FILE}`
+    : `https://unpkg.com/@websolutespa/scanboard@${SCANBOARD_VERSION}/${SCHEMA_FILE}`;
+
+/** The problem when the root still holds the files scanboard.json replaced, else undefined. */
+export function legacyProblem(root: string): string | undefined {
+  const found = LEGACY_FILES.filter((f) => existsSync(join(root, f)));
+  if (!found.length) return undefined;
+  return `${found.join(' and ')}: no longer read. ${CONFIG_FILE} holds the settings and, in "suppressions", the accepted findings: move ${found.length > 1 ? 'their content' : 'its content'} there and delete ${found.length > 1 ? 'them' : 'it'}`;
+}
 
 /**
  * What to change in a file's `$schema`, if anything: undefined when it's the expected one, or one scanboard didn't write
@@ -97,6 +109,8 @@ export interface ScanboardConfig {
   gitleaks: { allowlists: Allowlist[] };
   semgrep: { configs: string[] };
   codeql: { pathsIgnore: string[]; packCheckDays: number };
+  /** findings accepted on purpose, as written: applySuppressions (findings.mts) reports an invalid entry, doesn't stop */
+  suppressions: Suppression[];
 }
 
 export const DEFAULTS: ScanboardConfig = {
@@ -111,6 +125,7 @@ export const DEFAULTS: ScanboardConfig = {
   gitleaks: { allowlists: [] },
   semgrep: { configs: ['p/default', 'p/security-audit', 'p/owasp-top-ten', 'p/dockerfile'] },
   codeql: { pathsIgnore: ['node_modules', '.next'], packCheckDays: 14 },
+  suppressions: [],
 };
 
 type Json = Record<string, unknown>;
@@ -124,7 +139,7 @@ export function parseConfig(raw: unknown): ScanboardConfig {
   const known = (o: Json, keys: string[], where: string) => {
     for (const k of Object.keys(o)) if (!keys.includes(k) && k !== '$schema') problems.push(`unknown setting "${where}${k}"`);
   };
-  known(raw, ['dataDir', 'projects', 'checks', 'image', 'areas', 'envFiles', 'gitleaks', 'semgrep', 'codeql'], '');
+  known(raw, ['dataDir', 'projects', 'checks', 'image', 'areas', 'envFiles', 'gitleaks', 'semgrep', 'codeql', 'suppressions'], '');
   const c: ScanboardConfig = structuredClone(DEFAULTS);
 
   if (raw.projects !== undefined) {
@@ -257,6 +272,12 @@ export function parseConfig(raw: unknown): ScanboardConfig {
         else c.codeql.packCheckDays = d;
       }
     }
+  }
+  // only its shape stops the run: an entry's own problems (no reason, a bad ID) are listed in the report
+  if (raw.suppressions !== undefined) {
+    if (!Array.isArray(raw.suppressions) || !raw.suppressions.every(isObject))
+      problems.push('"suppressions" must be a list of entries ({ "id", "reason", "expires" })');
+    else c.suppressions = raw.suppressions as unknown as Suppression[];
   }
   if (problems.length) throw new Error(`${CONFIG_FILE}: ${problems.join('; ')}`);
   return c;
@@ -418,7 +439,8 @@ export function defaultsFor(
 }
 
 /**
- * The repository root: the nearest folder with scanboard.config.json, from the current directory up; else the git
+ * The repository root: the nearest folder with scanboard.json (or a file it replaced, for loadProject to point out),
+ * from the current directory up; else the git
  * top level; else the nearest folder with package.json, pyproject.toml, composer.json or a solution; else the current
  * directory.
  */
@@ -432,7 +454,7 @@ export function findRoot(from = process.cwd()): string {
       dir = up;
     }
   };
-  const withConfig = upFrom((d) => existsSync(join(d, CONFIG_FILE)));
+  const withConfig = upFrom((d) => [CONFIG_FILE, ...LEGACY_FILES].some((f) => existsSync(join(d, f))));
   if (withConfig) return withConfig;
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: start, encoding: 'utf8' });
   if (top.status === 0 && top.stdout.trim()) return resolve(top.stdout.trim());
@@ -463,7 +485,6 @@ export interface Project {
   dataInProject?: string;
   /** image.name, or <folder>:latest: what --build tags. The image to scan is scannedImage's */
   imageName: string;
-  suppressionsFile: string;
 }
 
 /**
@@ -569,6 +590,8 @@ export function semgrepToken(root: string): { value: string; source: string } | 
 }
 
 export function loadProject(root = findRoot()): Project {
+  const legacy = legacyProblem(root);
+  if (legacy) throw new Error(legacy);
   let raw: unknown = {};
   const file = join(root, CONFIG_FILE);
   if (existsSync(file)) {
@@ -608,7 +631,6 @@ export function loadProject(root = findRoot()): Project {
     },
     dataInProject: inProject.startsWith('..') || isAbsolute(inProject) ? undefined : inProject.replace(/\\/g, '/'),
     imageName: config.image.name ?? defaultImageName(root),
-    suppressionsFile: join(root, SUPPRESSIONS_FILE),
   };
 }
 

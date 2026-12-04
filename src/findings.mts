@@ -244,7 +244,7 @@ export function fromSemgrep(r: SemgrepResults, areas?: Areas): SecurityFinding[]
       location: `${x.file}:${x.line}`,
       file: x.file,
       line: x.line,
-      fix: `${x.autofix ? 'Semgrep has an autofix for it (see the rule). ' : ''}Fix the code as the rule explains. A false positive is suppressed with a reason in scanboard.suppressions.json, not with a nosemgrep comment.`,
+      fix: `${x.autofix ? 'Semgrep has an autofix for it (see the rule). ' : ''}Fix the code as the rule explains. A false positive is suppressed with a reason in "suppressions" in scanboard.json, not with a nosemgrep comment.`,
       url: x.url,
       details: [
         x.message,
@@ -1253,7 +1253,7 @@ export function renderReport(results: Partial<Record<Check, CheckResult>>, s: Su
   }
 
   if (s.suppressed.length) {
-    md.push('', `## Suppressed (${s.suppressed.length})`, '', 'Accepted on purpose, in `scanboard.suppressions.json`:', '');
+    md.push('', `## Suppressed (${s.suppressed.length})`, '', 'Accepted on purpose, in `"suppressions"` in `scanboard.json`:', '');
     md.push('| ID | Issue | Where | Reason | Expires |', '|---|---|---|---|---|');
     for (const { finding: f, suppression: x } of s.suppressed)
       md.push(`| ${f.id} | ${mdEscape(f.title)} | ${whereMd(f, ctx)} | ${mdEscape(x.reason)} | ${x.expires ?? '—'} |`);

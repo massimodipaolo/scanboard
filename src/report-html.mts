@@ -206,7 +206,7 @@ function finding(f: SecurityFinding, ctx: HtmlReportContext, isNew: boolean, sup
       </dl>
       <div class="actions">
         <button type="button" data-copy="${f.id}">Copy ID</button>
-        ${!suppression && !f.rotate ? html`<button type="button" data-suppress="${f.id}" title="A scanboard.suppressions.json entry: write the reason before saving">Copy suppression entry</button>` : ''}
+        ${!suppression && !f.rotate ? html`<button type="button" data-suppress="${f.id}" title='An entry for "suppressions" in scanboard.json: write the reason before saving'>Copy suppression entry</button>` : ''}
       </div>
     </div>
   </details>`;

@@ -266,7 +266,7 @@ describe('scanboard tool semgrep', () => {
   });
 
   it('--config, repeated: those rulesets instead of the configured ones', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': JSON.stringify({ semgrep: { configs: ['p/configured'] } }) });
+    const repo = tempRepo({ 'scanboard.json': JSON.stringify({ semgrep: { configs: ['p/configured'] } }) });
     fakeTools(...docker(clean));
     const r = await semgrep(repo, ['--config', 'p/javascript', '--config=p/r2c-ci']);
     expect(r.code).toBe(0);
@@ -278,8 +278,8 @@ describe('scanboard tool semgrep', () => {
     ]);
   });
 
-  it('semgrep.configs in scanboard.config.json, and the output under --data-dir', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': JSON.stringify({ semgrep: { configs: ['p/configured', 'p/other'] } }) });
+  it('semgrep.configs in scanboard.json, and the output under --data-dir', async () => {
+    const repo = tempRepo({ 'scanboard.json': JSON.stringify({ semgrep: { configs: ['p/configured', 'p/other'] } }) });
     const data = tempDir();
     fakeTools(...docker(clean));
     const r = await semgrep(repo, [], { SCANBOARD_DATA_DIR: data });
@@ -316,12 +316,12 @@ describe('scanboard tool semgrep', () => {
     expect(calls().filter((c) => c.cmd === 'docker')).toEqual([]);
   });
 
-  it('a broken scanboard.config.json: exit 2 before anything runs', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': '{ nope' });
+  it('a broken scanboard.json: exit 2 before anything runs', async () => {
+    const repo = tempRepo({ 'scanboard.json': '{ nope' });
     fakeTools(...docker(clean));
     const r = await semgrep(repo);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/scanboard\.config\.json is not valid JSON/);
+    expect(r.err).toMatch(/scanboard.json is not valid JSON/);
     expect(calls().filter((c) => c.cmd === 'docker')).toEqual([]);
   });
 

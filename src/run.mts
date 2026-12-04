@@ -18,7 +18,7 @@
  *   semgrep  Semgrep registry rulesets on the sources, in Docker (semgrep.mts)
  *   codeql   CodeQL security-extended queries on the sources (codeql.mts; reuses the database when unchanged)
  *
- * Settings: scanboard.config.json (src/config.mts). The checks run in parallel (with --build, scout, trivy and secrets wait
+ * Settings: scanboard.json (src/config.mts). The checks run in parallel (with --build, scout, trivy and secrets wait
  * for the image), each one's output in its own log.
  *
  * Output in <dataDir>/security/:
@@ -34,8 +34,8 @@
  *   checks/<check>.known.json     what the check found at its previous run: the reports mark new and fixed findings
  *   logs/<check>.log  each check's output, from its last run (and logs/build.log for --build)
  *
- * Every finding has a stable ID (`codeql-1a2b3c4d`). An accepted finding goes in scanboard.suppressions.json with its
- * ID and a reason (and optionally an expiry date): it moves to the report's Suppressed section. A secret that must be
+ * Every finding has a stable ID (`codeql-1a2b3c4d`). An accepted finding goes in "suppressions" in scanboard.json with
+ * its ID and a reason (and optionally an expiry date): it moves to the report's Suppressed section. A secret that must be
  * rotated can't be suppressed.
  *
  * Exit code: 0 no open findings · 1 open findings (with --fail-on and --baseline: those they count) · 2 a check that
@@ -56,7 +56,7 @@ import { parseArgs } from 'node:util';
 import { fmt } from './cli-steps.mjs';
 import { CODEQL_LANGUAGES, codeqlLanguages, type CodeqlLanguage } from './codeql-languages.mjs';
 import { loadFindings } from './codeql-report.mjs';
-import { loadProjectOrExit, projectDir, repositoryFiles, scannedImage, scannerArgs, type ProjectSpec } from './config.mjs';
+import { CONFIG_FILE, loadProjectOrExit, projectDir, repositoryFiles, scannedImage, scannerArgs, type ProjectSpec } from './config.mjs';
 import { collectPins, evaluatePins, loadCatalogue } from './eol.mjs';
 import {
   applySuppressions,
@@ -89,7 +89,6 @@ import {
   type Severity,
   type ScoutSarif,
   type SemgrepResults,
-  type Suppression,
   type SuppressionCheck,
 } from './findings.mjs';
 import { checkComposerReport, composerAdvisories, ghsaOf, lockedPackages, type ComposerJson, type ComposerLock } from './composer.mjs';
@@ -117,8 +116,8 @@ const USAGE = `Usage: scanboard [audit] [eol] [scout] [trivy] [secrets] [semgrep
                  [--fail-on <severity>] [--baseline] [--save-baseline] [--data-dir <folder> | --tmp]
 
   audit | eol | scout | trivy | secrets | semgrep | codeql
-                   the checks to run (default: "checks" in scanboard.config.json, or all but trivy)
-  --build          rebuild the Docker image first (docker build --pull, with image.* from scanboard.config.json)
+                   the checks to run (default: "checks" in scanboard.json, or all but trivy)
+  --build          rebuild the Docker image first (docker build --pull, with image.* from scanboard.json)
   --image <name>   image for scout, trivy and the image secret scan (default: image.name, or <folder>:latest,
                    or <folder>:local when only that exists; --build tags <folder>:latest)
   --report-only    run nothing: rebuild the reports and findings.json from the last results
@@ -192,7 +191,7 @@ const project = loadProjectOrExit();
 const explicit = positionals.length > 0;
 const selected: Check[] = reportOnly ? [] : explicit ? CHECKS.filter((c) => positionals.includes(c)) : [...project.config.checks];
 
-const { root, suppressionsFile } = project;
+const { root } = project;
 const out = project.dirs.security;
 const checksDir = join(out, 'checks');
 const logsDir = join(out, 'logs');
@@ -1142,20 +1141,13 @@ function writeReport(): Report {
       // never run: shown as such
     }
   }
-  let suppressions: Suppression[] = [];
-  try {
-    suppressions = (JSON.parse(readFileSync(suppressionsFile, 'utf8')) as { suppressions?: Suppression[] }).suppressions ?? [];
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
-      throw new Error(`${rel(suppressionsFile)} is not valid JSON: ${(e as Error).message}`);
-  }
   const all = Object.values(results).flatMap((r) => r.findings);
   const checksRun = new Set(
     Object.values(results)
       .filter((r) => r.status === 'clean' || r.status === 'findings')
       .map((r) => r.check),
   );
-  const s = applySuppressions(all, suppressions, new Date().toISOString().slice(0, 10), checksRun);
+  const s = applySuppressions(all, project.config.suppressions, new Date().toISOString().slice(0, 10), checksRun);
   s.open.sort(byPriority);
   s.suppressed.sort((a, b) => byPriority(a.finding, b.finding));
 
@@ -1206,12 +1198,12 @@ function writeReport(): Report {
   return { reportPath, htmlPath, jsonPath, sarifPath, s, results, shown };
 }
 
-/** writeReport, or exit 2 if scanboard.suppressions.json can't be read (nothing sensible to report then). */
+/** writeReport, or exit 2 with the reason if the reports can't be written (a folder in the way, no permission). */
 function writeReportOrExit(): Report {
   try {
     return writeReport();
   } catch (e) {
-    console.error((e as Error).message);
+    console.error(`The report can't be written: ${(e as Error).message}`);
     process.exit(2);
   }
 }
@@ -1375,7 +1367,7 @@ if (s.open.length > 15) console.log(`  … and ${s.open.length - 15} more in the
 if (s.open.some((f) => f.rotate))
   console.log('\n🔑 Secrets to rotate: see the report. Removing a committed or shipped key does not undo the exposure.');
 const problems = s.unused.length + s.expired.length + s.invalid.length;
-if (problems) console.log(`\n${problems} problem(s) in ${rel(suppressionsFile)}: see the end of the report.`);
+if (problems) console.log(`\n${problems} problem(s) in "suppressions" in ${CONFIG_FILE}: see the end of the report.`);
 console.log(`\nReport:   ${report.htmlPath}${opts.open ? '' : '   (--open opens it in the browser)'}`);
 console.log(`          ${report.reportPath}   (Ctrl+Shift+V in VS Code for the preview)`);
 console.log(`Findings: ${report.jsonPath}`);

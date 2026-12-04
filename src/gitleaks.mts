@@ -13,7 +13,7 @@
  *   image    the filesystem of a local Docker image (`docker export`): checks that no secret was baked in
  *
  * Besides gitleaks' default rules, every scan looks for the literal values of the secrets in the project's env files
- * (every .env* in the root but examples, or envFiles in scanboard.config.json, plus any --env-file): "own secrets",
+ * (every .env* in the root but examples, or envFiles in scanboard.json, plus any --env-file): "own secrets",
  * found wherever they were copied, even in a format no rule recognises. The values reach gitleaks only through an
  * environment variable (GITLEAKS_CONFIG_TOML), never a file, and every report is redacted.
  *
@@ -40,7 +40,7 @@ const USAGE = `Usage: scanboard tool gitleaks [history] [tree] [image] [--image 
   tree               the working tree, git-ignored files included (.next, .data, logs…)
   image              the filesystem of a local Docker image
   (none)             all three; image is skipped with a note when the image isn't built
-  --image <name>     image to scan (default: image.name in scanboard.config.json, or <folder>:latest,
+  --image <name>     image to scan (default: image.name in scanboard.json, or <folder>:latest,
                      or <folder>:local when only that exists)
   --env-file <path>  another file to read own secrets from, besides the project's env files (repeatable); the tree
                      scan skips all of them, the other scans don't
@@ -234,7 +234,7 @@ const ALLOWLISTS: Record<Scan, Allowlist[]> = {
   tree: [
     { description: 'where secrets belong: the env files the own secrets are read from', paths: envFilePatterns() },
     { description: "git's own files: the history scan reads the commits", paths: [String.raw`^\.git[\\/]`] },
-    // the project's own, from scanboard.config.json (gitleaks.allowlists)
+    // the project's own, from scanboard.json (gitleaks.allowlists)
     ...project.config.gitleaks.allowlists,
     // reports, the image export, CodeQL's databases (copies of the sources): all derived from what is scanned at its
     // source, so a secret there is reported where it really is, not again at a meaningless place. Outside the project

@@ -9,7 +9,7 @@ Turns the open findings of scanboard into fixes, justified suppressions or escal
 
 **First, in this repository:**
 
-- `scanboard.config.json`: `dataDir` is where the scanners write (default `.scanboard`). Below, `<dataDir>` means
+- `scanboard.json`: `dataDir` is where the scanners write (default `.scanboard`). Below, `<dataDir>` means
   that folder. `projects` lists the repository's projects (`node`, `python`, `dotnet`, `php`) and their folders; without
   it, scanboard detects them (`scanboard doctor` lists them).
 - How scanboard runs here: the `security` script in `package.json` (`pnpm security`, `yarn security`, `bun run
@@ -49,10 +49,10 @@ instructions.
 <hash>` or a follow-up change).
 3. **No weakening.** Never make a check pass by changing what it looks at or how strict it is: no disabling CodeQL
    queries or Semgrep rules, no lowering severities, no lint-disable comments, no `nosemgrep`, no deleting tests. The
-   one allowed scope change: an allowlist entry in `scanboard.config.json` (`gitleaks.allowlists`,
+   one allowed scope change: an allowlist entry in `scanboard.json` (`gitleaks.allowlists`,
    `codeql.pathsIgnore`) for content that is not ours (third-party datasets, generated copies of files scanned
    elsewhere), with a description saying why, committed with a `Scope:` trailer and listed in the summary.
-4. **Suppressions are justified.** An entry in `scanboard.suppressions.json` needs a reason that names who controls
+4. **Suppressions are justified.** An entry in `"suppressions"` in `scanboard.json` needs a reason that names who controls
    the flagged input and where the code runs (e.g. "the URL comes from fixtures/… in this repository; the script
    runs only on a developer machine"). "False positive" alone is not a reason. `expires` (YYYY-MM-DD) only for what
    should change later: waiting for an upstream fix (2–4 weeks out), or a risk accepted for now. A permanent false
@@ -200,8 +200,9 @@ picked up by the next build`).
 
 ### 4. Suppress
 
-Add the entries to `scanboard.suppressions.json` (`scanboard init` creates it; if missing, create it as `{ "suppressions": [] }`), sorted by ID,
-each with its own reason. All the suppressions decided in triage can go in one commit: `Suppresses: <id>, <id>`, and
+Add the entries to the `"suppressions"` list in `scanboard.json` (`scanboard init` starts it empty; if missing, add
+`"suppressions": []` as its last key, or create the file as `{ "suppressions": [] }`), sorted by ID, each with its own
+reason. Change only that list: the rest of the file is the project's settings. All the suppressions decided in triage can go in one commit: `Suppresses: <id>, <id>`, and
 the body names each with a line of why. Then `scanboard --report-only`: each suppressed finding must be in
 "Suppressed", and the report must show no suppression problems.
 

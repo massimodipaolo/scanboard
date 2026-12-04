@@ -2,7 +2,7 @@
  * `scanboard init` (src/init.mts), run in temporary repositories with docker faked (test/harness.mts): the files it
  * writes and their content, what it leaves alone when they already exist, what it prints and its exit code.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { calls, fakeTools, runScript, tempRepo, tool, type Handler } from './harness.mjs';
@@ -42,7 +42,7 @@ describe('scanboard init: arguments', () => {
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/^Usage: scanboard init \[--skill \| --plugin\] \[--data-dir <folder>\]/);
     expect(r.out).toMatch(/default \.scanboard; git-ignored/);
-    expect(existsSync(join(repo, 'scanboard.config.json'))).toBe(false);
+    expect(existsSync(join(repo, 'scanboard.json'))).toBe(false);
   });
 
   it('an unknown option: the problem and the usage, exit 2', async () => {
@@ -52,7 +52,7 @@ describe('scanboard init: arguments', () => {
     expect(r.code).toBe(2);
     expect(r.err).toMatch(/--bogus/);
     expect(r.err).toMatch(/Usage: scanboard init/);
-    expect(existsSync(join(repo, 'scanboard.config.json'))).toBe(false);
+    expect(existsSync(join(repo, 'scanboard.json'))).toBe(false);
   });
 
   it('--skill and --plugin together: exit 2, nothing written', async () => {
@@ -61,25 +61,29 @@ describe('scanboard init: arguments', () => {
     const r = await init(repo, '--skill', '--plugin');
     expect(r.code).toBe(2);
     expect(r.err).toMatch(/--skill and --plugin .*choose one/);
-    expect(existsSync(join(repo, 'scanboard.config.json'))).toBe(false);
+    expect(existsSync(join(repo, 'scanboard.json'))).toBe(false);
   });
 });
 
 describe('scanboard init: a new repository', () => {
-  it('an empty repository: config, suppressions, .gitignore and launch.json created; npx commands, unpkg schemas', async () => {
+  it('an empty repository: scanboard.json (an empty suppressions list), .gitignore and launch.json; npx commands, unpkg schema', async () => {
     const repo = tempRepo();
     fakeTools();
     const r = await init(repo);
     expect(r.code).toBeUndefined();
 
     // no Dockerfile: scout left out of "checks"; no project: codeql stays
-    expect(json(repo, 'scanboard.config.json')).toEqual({
-      $schema: `${UNPKG}/config.schema.json`,
+    expect(json(repo, 'scanboard.json')).toEqual({
+      $schema: `${UNPKG}/scanboard.schema.json`,
       dataDir: '.scanboard',
       checks: ['audit', 'eol', 'secrets', 'semgrep', 'codeql'],
+      suppressions: [],
     });
-    expect(text(repo, 'scanboard.config.json')).toMatch(/\n$/);
-    expect(json(repo, 'scanboard.suppressions.json')).toEqual({ $schema: `${UNPKG}/suppressions.schema.json`, suppressions: [] });
+    // the part that grows, last
+    expect(Object.keys(json(repo, 'scanboard.json')).at(-1)).toBe('suppressions');
+    expect(text(repo, 'scanboard.json')).toMatch(/\n$/);
+    // one file: no other scanboard file at the root
+    expect(readdirSync(repo).filter((f) => f.startsWith('scanboard'))).toEqual(['scanboard.json']);
     expect(text(repo, '.gitignore')).toBe('\n# scanboard: scanner output (databases, reports)\n/.scanboard/\n');
 
     const launch = text(repo, '.vscode/launch.json');
@@ -105,10 +109,10 @@ describe('scanboard init: a new repository', () => {
     expect(existsSync(join(repo, '.claude'))).toBe(false);
 
     expect(r.out).toMatch(
-      /Done:\n {2}✔ scanboard\.config\.json: created \(dataDir \.scanboard; no project detected; no Dockerfile, so scout is left out/,
+      /Done:\n {2}✔ scanboard.json: created \(dataDir \.scanboard; no project detected; no Dockerfile, so scout is left out/,
     );
     expect(r.out).toMatch(/✔ \.gitignore: \/\.scanboard\/ added/);
-    expect(r.out).toMatch(/✔ scanboard\.suppressions\.json: created/);
+    expect(r.out).toMatch(/an accepted finding goes in "suppressions", with its reason/);
     expect(r.out).toMatch(/✔ \.vscode\/launch\.json: created with the security entries/);
     expect(r.out).toMatch(/To do:\n {2}• The scanboard-fix skill \(Claude Code\): scanboard init --plugin/);
     expect(r.out).not.toMatch(/package\.json/);
@@ -119,7 +123,7 @@ describe('scanboard init: a new repository', () => {
     const repo = tempRepo();
     fakeTools();
     await init(repo);
-    const files = ['scanboard.config.json', 'scanboard.suppressions.json', '.gitignore', '.vscode/launch.json'];
+    const files = ['scanboard.json', '.gitignore', '.vscode/launch.json'];
     const before = files.map((f) => text(repo, f));
     const r = await init(repo);
     expect(r.code).toBeUndefined();
@@ -132,7 +136,7 @@ describe('scanboard init: a new repository', () => {
     const repo = tempRepo();
     fakeTools();
     const r = await init(repo, '--data-dir', 'out/sec');
-    expect(json(repo, 'scanboard.config.json').dataDir).toBe('out/sec');
+    expect(json(repo, 'scanboard.json').dataDir).toBe('out/sec');
     expect(text(repo, '.gitignore')).toMatch(/\n\/out\/sec\/\n$/);
     expect(text(repo, '.vscode/launch.json')).toMatch(/\(out\/sec\/security\/report\.md\)/);
     expect(r.out).toMatch(/dataDir out\/sec;/);
@@ -143,14 +147,14 @@ describe('scanboard init: a new repository', () => {
     const repo = tempRepo({ 'web/package.json': '{}', 'api/pyproject.toml': '[project]\nname = "x"\n' });
     fakeTools();
     const r = await init(join(repo, 'web'));
-    const config = json(repo, 'scanboard.config.json');
+    const config = json(repo, 'scanboard.json');
     expect(config.projects).toEqual(
       expect.arrayContaining([
         { type: 'node', path: 'web' },
         { type: 'python', path: 'api' },
       ]),
     );
-    expect(existsSync(join(repo, 'web', 'scanboard.config.json'))).toBe(false);
+    expect(existsSync(join(repo, 'web', 'scanboard.json'))).toBe(false);
     expect(r.out).toMatch(/projects (node web|python api), /);
     // a package.json only below the root: no advice about the root's
     expect(r.out).not.toMatch(/To run scanboard as/);
@@ -162,7 +166,7 @@ describe('scanboard init: the checks it starts with', () => {
     const repo = tempRepo({ Dockerfile: 'FROM node:24\n' });
     fakeTools(...docker(true));
     const r = await init(repo);
-    expect(json(repo, 'scanboard.config.json')).not.toHaveProperty('checks');
+    expect(json(repo, 'scanboard.json')).not.toHaveProperty('checks');
     expect(text(repo, '.vscode/launch.json')).toMatch(/"name": "security:scout"/);
     expect(r.out).not.toMatch(/no Dockerfile|trivy/);
   });
@@ -171,7 +175,7 @@ describe('scanboard init: the checks it starts with', () => {
     const repo = tempRepo({ Dockerfile: 'FROM node:24\n' });
     fakeTools(...docker(false));
     const r = await init(repo);
-    expect(json(repo, 'scanboard.config.json').checks).toEqual(['audit', 'eol', 'trivy', 'secrets', 'semgrep', 'codeql']);
+    expect(json(repo, 'scanboard.json').checks).toEqual(['audit', 'eol', 'trivy', 'secrets', 'semgrep', 'codeql']);
     const launch = text(repo, '.vscode/launch.json');
     expect(launch).toMatch(/"name": "security:trivy",[\s\S]*"command": "npx -y @websolutespa\/scanboard@[^"]+ trivy"/);
     expect(launch).not.toMatch(/security:scout/);
@@ -182,7 +186,7 @@ describe('scanboard init: the checks it starts with', () => {
     const repo = tempRepo({ Dockerfile: 'FROM node:24\n' });
     fakeTools();
     await init(repo);
-    expect(json(repo, 'scanboard.config.json')).not.toHaveProperty('checks');
+    expect(json(repo, 'scanboard.json')).not.toHaveProperty('checks');
     expect(
       calls()
         .filter((c) => c.cmd === 'docker')
@@ -194,7 +198,7 @@ describe('scanboard init: the checks it starts with', () => {
     const repo = tempRepo({ 'composer.json': '{}', Dockerfile: 'FROM php:8\n' });
     fakeTools(...docker(true));
     const r = await init(repo);
-    const config = json(repo, 'scanboard.config.json');
+    const config = json(repo, 'scanboard.json');
     expect(config.projects).toEqual([{ type: 'php', path: '.' }]);
     expect(config.checks).toEqual(['audit', 'eol', 'scout', 'secrets', 'semgrep']);
     expect(r.out).toMatch(/CodeQL has no PHP, so codeql is left out of "checks" \(Semgrep covers PHP\)/);
@@ -204,12 +208,12 @@ describe('scanboard init: the checks it starts with', () => {
 describe('scanboard init: files that already exist', () => {
   it('a config of its own: kept, its dataDir used; an existing .gitignore extended (CRLF, no final newline)', async () => {
     const config = '{ "dataDir": "sec-out", "checks": ["audit"] }';
-    const repo = tempRepo({ 'scanboard.config.json': config, '.gitignore': 'dist\r\nnode_modules' });
+    const repo = tempRepo({ 'scanboard.json': config, '.gitignore': 'dist\r\nnode_modules' });
     fakeTools();
     const r = await init(repo);
-    expect(text(repo, 'scanboard.config.json')).toBe(config);
+    expect(text(repo, 'scanboard.json')).toBe(config);
     expect(text(repo, '.gitignore')).toBe('dist\r\nnode_modules\r\n\r\n# scanboard: scanner output (databases, reports)\r\n/sec-out/\r\n');
-    expect(r.out).not.toMatch(/scanboard\.config\.json: created/);
+    expect(r.out).not.toMatch(/scanboard.json: created/);
   });
 
   it('the data folder already git-ignored: .gitignore untouched', async () => {
@@ -221,23 +225,40 @@ describe('scanboard init: files that already exist', () => {
   });
 
   it('a config that is not valid JSON: the problem, exit 2, nothing else written', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': '{ "dataDir": ' });
+    const repo = tempRepo({ 'scanboard.json': '{ "dataDir": ' });
     fakeTools();
     const r = await init(repo);
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/scanboard\.config\.json is not valid JSON/);
-    expect(text(repo, 'scanboard.config.json')).toBe('{ "dataDir": ');
-    expect(existsSync(join(repo, 'scanboard.suppressions.json'))).toBe(false);
+    expect(r.err).toMatch(/scanboard.json is not valid JSON/);
+    expect(text(repo, 'scanboard.json')).toBe('{ "dataDir": ');
     expect(existsSync(join(repo, '.gitignore'))).toBe(false);
   });
 
-  it('suppressions of its own: kept', async () => {
-    const own = '{"suppressions":[{"id":"x","reason":"ok"}]}';
-    const repo = tempRepo({ 'scanboard.suppressions.json': own });
+  it('a scanboard.json without "suppressions": left as it is, none added', async () => {
+    const own = '{"checks":["audit"]}';
+    const repo = tempRepo({ 'scanboard.json': own });
     fakeTools();
     const r = await init(repo);
-    expect(text(repo, 'scanboard.suppressions.json')).toBe(own);
-    expect(r.out).not.toMatch(/suppressions\.json: created/);
+    expect(r.code).toBeUndefined();
+    expect(text(repo, 'scanboard.json')).toBe(own);
+  });
+
+  it('the files scanboard.json replaced: the problem, exit 2, nothing written', async () => {
+    for (const files of <Record<string, string>[]>[
+      { 'scanboard.config.json': '{}' },
+      { 'scanboard.suppressions.json': '{"suppressions":[]}' },
+      { 'scanboard.config.json': '{}', 'scanboard.suppressions.json': '{"suppressions":[]}' },
+    ]) {
+      const repo = tempRepo(files);
+      fakeTools();
+      const r = await init(repo);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain(
+        `${Object.keys(files).join(' and ')}: no longer read. scanboard.json holds the settings and, in "suppressions"`,
+      );
+      expect(existsSync(join(repo, 'scanboard.json'))).toBe(false);
+      expect(existsSync(join(repo, '.gitignore'))).toBe(false);
+    }
   });
 
   it('.env.example: the token documented once, after what is there (CRLF kept)', async () => {
@@ -301,15 +322,14 @@ describe('scanboard init: package.json and the package manager', () => {
     expect(r.out).toContain(`Next: ${NPX} doctor`);
   });
 
-  it('installed with pnpm: the "security" script, node_modules schemas, pnpm commands', async () => {
+  it('installed with pnpm: the "security" script, the node_modules schema, pnpm commands', async () => {
     const repo = installed({ 'pnpm-lock.yaml': "lockfileVersion: '9.0'\n" });
     fakeTools();
     const r = await init(repo);
     expect(text(repo, 'package.json')).toBe('{\n  "name": "app",\n  "scripts": {\n    "security": "scanboard"\n  }\n}\n');
-    expect(json(repo, 'scanboard.config.json').$schema).toBe('./node_modules/@websolutespa/scanboard/config.schema.json');
-    expect(json(repo, 'scanboard.suppressions.json').$schema).toBe('./node_modules/@websolutespa/scanboard/suppressions.schema.json');
+    expect(json(repo, 'scanboard.json').$schema).toBe('./node_modules/@websolutespa/scanboard/scanboard.schema.json');
     // the node project found, not the copy of scanboard in node_modules
-    expect(json(repo, 'scanboard.config.json').projects).toEqual([{ type: 'node', path: '.' }]);
+    expect(json(repo, 'scanboard.json').projects).toEqual([{ type: 'node', path: '.' }]);
     expect(text(repo, '.vscode/launch.json')).toMatch(/"command": "pnpm security --build"/);
     expect(r.out).toMatch(/✔ package\.json: "security": "scanboard" \(pnpm security, pnpm security codeql, …\)/);
     expect(r.out).toContain('Next: pnpm exec scanboard doctor (checks the tools on this machine), then pnpm security.');

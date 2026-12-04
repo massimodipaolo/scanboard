@@ -33,8 +33,7 @@
   "files": [
     "dist",
     "plugins/scanboard/skills",
-    "config.schema.json",
-    "suppressions.schema.json",
+    "scanboard.schema.json",
     "README.md",
     "docs/install-codeql.md",
     "docs/install-docker-scout.md",
