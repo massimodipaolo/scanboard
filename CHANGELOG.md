@@ -10,10 +10,8 @@
   `"suppressions": []` last, the part that grows; in an existing `scanboard.json` it adds nothing, the list being
   optional. An entry's own problems (no reason, a bad ID) are still listed in the report without stopping the scan;
   a `suppressions` that isn't a list of entries stops it, as any setting would.
-- **The two old files are refused, not ignored.** While either is at the root, every command (`init` and `doctor`
-  included) stops with exit 2 and says what to do: move their content into `scanboard.json`, delete them. A file left
-  behind would otherwise silently drop its settings or reopen every suppressed finding. The root is still found by
-  them, so a run from a subfolder points them out too.
+  To upgrade: move the settings and the `suppressions` list into `scanboard.json` and delete the two old files, which
+  are no longer read.
 - **The report can't be written** (a folder in the way, no permission): exit 2 with the reason, as an unreadable
   suppressions file did before.
 

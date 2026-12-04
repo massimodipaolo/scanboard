@@ -17,7 +17,6 @@ import {
   findRoot,
   globToRegex,
   legacyImageName,
-  legacyProblem,
   loadProject,
   normalizePath,
   parseConfig,
@@ -398,31 +397,12 @@ describe('one file: scanboard.json', () => {
     }
   });
 
-  it('the files it replaced: refused, even beside a scanboard.json, each one named', () => {
-    const root = folder({ 'scanboard.json': '{}', 'scanboard.suppressions.json': '{"suppressions":[]}' });
-    try {
-      expect(legacyProblem(root)).toBe(
-        'scanboard.suppressions.json: no longer read. scanboard.json holds the settings and, in "suppressions", the accepted findings: move its content there and delete it',
-      );
-      expect(() => loadProject(root)).toThrow(/^scanboard\.suppressions\.json: no longer read/);
-      writeFileSync(join(root, 'scanboard.config.json'), '{}');
-      expect(legacyProblem(root)).toMatch(
-        /^scanboard\.config\.json and scanboard\.suppressions\.json: .*move their content there and delete them$/,
-      );
-      rmSync(join(root, 'scanboard.config.json'));
-      rmSync(join(root, 'scanboard.suppressions.json'));
-      expect(legacyProblem(root)).toBeUndefined();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it('the root: the nearest folder with scanboard.json, or with a file it replaced (to be pointed out there)', () => {
+  it('the root: the nearest folder with scanboard.json', () => {
     const root = folder({});
     try {
       const sub = join(root, 'a', 'b');
       mkdirSync(sub, { recursive: true });
-      writeFileSync(join(root, 'a', 'scanboard.config.json'), '{}');
+      writeFileSync(join(root, 'a', 'scanboard.json'), '{}');
       expect(findRoot(sub)).toBe(join(root, 'a'));
       writeFileSync(join(sub, 'scanboard.json'), '{}');
       expect(findRoot(sub)).toBe(sub);

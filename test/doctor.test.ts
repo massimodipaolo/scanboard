@@ -248,16 +248,6 @@ describe('scanboard doctor', () => {
     expect((await doctor(repo)).out).not.toMatch(/schema/);
   });
 
-  it('the files scanboard.json replaced: a failed config line, saying what to do', async () => {
-    const repo = tempRepo({ 'scanboard.config.json': '{}', 'scanboard.suppressions.json': '{"suppressions":[]}' });
-    fakeTools(...allTools());
-    const r = await doctor(repo);
-    expect(line(r.out, 'config')).toMatch(
-      /✖ config +scanboard\.config\.json and scanboard\.suppressions\.json: no longer read\. scanboard\.json holds the settings/,
-    );
-    expect(r.code).toBe(1);
-  });
-
   it('--data-dir outside the project: nothing to git-ignore', async () => {
     const repo = tempRepo({});
     const out = tempDir();

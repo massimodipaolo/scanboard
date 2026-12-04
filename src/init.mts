@@ -25,7 +25,6 @@ import {
   detectProjects,
   findRoot,
   installedIn,
-  legacyProblem,
   loadProject,
   repositoryFiles,
   SCANBOARD_VERSION,
@@ -64,12 +63,6 @@ if (opts.skill && opts.plugin) {
 }
 
 const root = findRoot();
-// before writing anything: a new scanboard.json beside the files it replaced would leave their content unread
-const legacy = legacyProblem(root);
-if (legacy) {
-  console.error(legacy);
-  process.exit(2);
-}
 const done: string[] = [];
 const todo: string[] = [];
 const read = (f: string) => (existsSync(join(root, f)) ? readFileSync(join(root, f), 'utf8') : undefined);

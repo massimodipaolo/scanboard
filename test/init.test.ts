@@ -243,24 +243,6 @@ describe('scanboard init: files that already exist', () => {
     expect(text(repo, 'scanboard.json')).toBe(own);
   });
 
-  it('the files scanboard.json replaced: the problem, exit 2, nothing written', async () => {
-    for (const files of <Record<string, string>[]>[
-      { 'scanboard.config.json': '{}' },
-      { 'scanboard.suppressions.json': '{"suppressions":[]}' },
-      { 'scanboard.config.json': '{}', 'scanboard.suppressions.json': '{"suppressions":[]}' },
-    ]) {
-      const repo = tempRepo(files);
-      fakeTools();
-      const r = await init(repo);
-      expect(r.code).toBe(2);
-      expect(r.err).toContain(
-        `${Object.keys(files).join(' and ')}: no longer read. scanboard.json holds the settings and, in "suppressions"`,
-      );
-      expect(existsSync(join(repo, 'scanboard.json'))).toBe(false);
-      expect(existsSync(join(repo, '.gitignore'))).toBe(false);
-    }
-  });
-
   it('.env.example: the token documented once, after what is there (CRLF kept)', async () => {
     const repo = tempRepo({ '.env.example': 'API_URL=\r\nKEY=' });
     fakeTools();

@@ -264,25 +264,6 @@ describe('--report-only', () => {
       expect(bad.err).toBe('scanboard.json: "suppressions" must be a list of entries ({ "id", "reason", "expires" })');
     }
   });
-
-  it('the files scanboard.json replaced: exit 2 before anything runs, saying what to do', async () => {
-    const repo = tempRepo({ 'scanboard.suppressions.json': '{"suppressions":[]}' });
-    fakeTools();
-    const r = await scan(repo, ['--report-only']);
-    expect(r.code).toBe(2);
-    expect(r.err).toBe(
-      'scanboard.suppressions.json: no longer read. scanboard.json holds the settings and, in "suppressions", the accepted findings: move its content there and delete it',
-    );
-    expect(existsSync(security(repo))).toBe(false);
-  });
-
-  it('a scanboard.config.json left in a subfolder: still found as the root, and pointed out', async () => {
-    const repo = tempRepo({ 'web/scanboard.config.json': '{}', 'web/src/index.ts': '' });
-    fakeTools();
-    const r = await scan(join(repo, 'web', 'src'), ['--report-only']);
-    expect(r.code).toBe(2);
-    expect(r.err).toMatch(/^scanboard\.config\.json: no longer read\./);
-  });
 });
 
 describe('eol', () => {

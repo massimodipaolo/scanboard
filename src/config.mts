@@ -18,8 +18,6 @@ import type { Suppression } from './findings.mjs';
 
 /** settings and suppressions, at the repository root */
 export const CONFIG_FILE = 'scanboard.json';
-/** the two files scanboard.json replaced: never read, so one left behind is an error, not silently ignored */
-export const LEGACY_FILES = ['scanboard.config.json', 'scanboard.suppressions.json'] as const;
 export const SCHEMA_FILE = 'scanboard.schema.json';
 
 /** This scanboard's version, from its package.json (one folder up from src/ and dist/ alike). */
@@ -37,13 +35,6 @@ export const schemaUrl = (root: string) =>
   installedIn(root)
     ? `./node_modules/@websolutespa/scanboard/${SCHEMA_FILE}`
     : `https://unpkg.com/@websolutespa/scanboard@${SCANBOARD_VERSION}/${SCHEMA_FILE}`;
-
-/** The problem when the root still holds the files scanboard.json replaced, else undefined. */
-export function legacyProblem(root: string): string | undefined {
-  const found = LEGACY_FILES.filter((f) => existsSync(join(root, f)));
-  if (!found.length) return undefined;
-  return `${found.join(' and ')}: no longer read. ${CONFIG_FILE} holds the settings and, in "suppressions", the accepted findings: move ${found.length > 1 ? 'their content' : 'its content'} there and delete ${found.length > 1 ? 'them' : 'it'}`;
-}
 
 /**
  * What to change in a file's `$schema`, if anything: undefined when it's the expected one, or one scanboard didn't write
@@ -439,9 +430,7 @@ export function defaultsFor(
 }
 
 /**
- * The repository root: the nearest folder with scanboard.json (or a file it replaced, for loadProject to point out),
- * from the current directory up; else the git
- * top level; else the nearest folder with package.json, pyproject.toml, composer.json or a solution; else the current
+ * The repository root: the nearest folder with scanboard.json, from the current directory up; else the git top level; else the nearest folder with package.json, pyproject.toml, composer.json or a solution; else the current
  * directory.
  */
 export function findRoot(from = process.cwd()): string {
@@ -454,7 +443,7 @@ export function findRoot(from = process.cwd()): string {
       dir = up;
     }
   };
-  const withConfig = upFrom((d) => [CONFIG_FILE, ...LEGACY_FILES].some((f) => existsSync(join(d, f))));
+  const withConfig = upFrom((d) => existsSync(join(d, CONFIG_FILE)));
   if (withConfig) return withConfig;
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: start, encoding: 'utf8' });
   if (top.status === 0 && top.stdout.trim()) return resolve(top.stdout.trim());
@@ -590,8 +579,6 @@ export function semgrepToken(root: string): { value: string; source: string } | 
 }
 
 export function loadProject(root = findRoot()): Project {
-  const legacy = legacyProblem(root);
-  if (legacy) throw new Error(legacy);
   let raw: unknown = {};
   const file = join(root, CONFIG_FILE);
   if (existsSync(file)) {

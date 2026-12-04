@@ -220,9 +220,6 @@ entries stops it, as any setting would. A gitleaks false positive can also go in
 file for all scanboard keeps in a repository (`scanboard.schema.json` gives your editor completion). The defaults
 marked † follow the projects: below, those of a node project at the root.
 
-Up to 0.7.0 these were two files, `scanboard.config.json` and `scanboard.suppressions.json`. scanboard no longer reads
-them, and stops while either is still there: move their content into `scanboard.json` and delete them.
-
 | Setting                | Default                                                                    | Meaning                                                                                                                                                |
 | ---------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `dataDir`              | `.scanboard`                                                               | git-ignored folder for all output (`security/`, `codeql/`, `gitleaks/`, `semgrep/`)                                                                    |
